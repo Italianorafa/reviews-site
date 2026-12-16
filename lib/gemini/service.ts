@@ -1,10 +1,10 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
 import {
-  generateStructuredWithClaude,
-  getClaudeModel,
-  hasClaudeApiKey,
-  type ClaudeJsonSchema,
-} from "@/lib/ai/claude";
+  generateStructuredWithGroq,
+  getGroqModel,
+  hasGroqApiKey,
+  type JsonSchemaDefinition,
+} from "@/lib/ai/groq";
 import type {
   AiProfile,
   AiVerdict,
@@ -35,15 +35,13 @@ function getGeminiModel(): string {
 
 /**
  * Executa geração estruturada no Gemini (padrão: gemini-pro-latest) e, em caso
- * de falha (ou ausência de chave Gemini), aciona automaticamente o Claude.
+ * de falha (ou ausência de chave Gemini), aciona automaticamente a Groq (gratuita).
  */
 async function generateStructuredJsonWithFallback<T>(options: {
   taskLabel: string;
   prompt: string;
   geminiSchema: Schema;
-  claudeToolName: string;
-  claudeToolDescription: string;
-  claudeSchema: ClaudeJsonSchema;
+  jsonSchema: JsonSchemaDefinition;
   temperature?: number;
 }): Promise<T> {
   let geminiError: unknown = null;
@@ -72,35 +70,34 @@ async function generateStructuredJsonWithFallback<T>(options: {
     } catch (err) {
       geminiError = err;
       const errMsg = err instanceof Error ? err.message : String(err);
-      if (hasClaudeApiKey()) {
+      if (hasGroqApiKey()) {
         console.warn(
-          `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}. Acionando fallback Claude (${getClaudeModel()})...`
+          `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}. Acionando fallback Groq (${getGroqModel()})...`
         );
       }
     }
-  } else if (hasClaudeApiKey()) {
+  } else if (hasGroqApiKey()) {
     console.warn(
-      `[AI] GEMINI_API_KEY não configurada. Usando fallback Claude (${getClaudeModel()}) em ${options.taskLabel}...`
+      `[AI] GEMINI_API_KEY não configurada. Usando fallback Groq (${getGroqModel()}) em ${options.taskLabel}...`
     );
   }
 
-  if (hasClaudeApiKey()) {
-    return generateStructuredWithClaude<T>({
+  if (hasGroqApiKey()) {
+    return generateStructuredWithGroq<T>({
       prompt: options.prompt,
-      toolName: options.claudeToolName,
-      toolDescription: options.claudeToolDescription,
-      inputSchema: options.claudeSchema,
+      schema: options.jsonSchema,
+      temperature: options.temperature ?? 0.35,
     });
   }
 
   if (geminiError instanceof Error) {
     throw new Error(
-      `${geminiError.message} (Configure também ANTHROPIC_API_KEY no .env.local para habilitar o fallback automático via Claude.)`
+      `${geminiError.message} (Configure também GROQ_API_KEY no .env.local para habilitar o fallback gratuito via Groq.)`
     );
   }
 
   throw new Error(
-    "Nenhuma chave de IA configurada. Defina GEMINI_API_KEY (e opcionalmente ANTHROPIC_API_KEY para fallback) no .env.local."
+    "Nenhuma chave de IA configurada. Defina GEMINI_API_KEY (e opcionalmente GROQ_API_KEY para fallback gratuito) no .env.local."
   );
 }
 
@@ -174,7 +171,7 @@ const aiProfileSchema: Schema = {
   ],
 };
 
-const aiProfileClaudeSchema: ClaudeJsonSchema = {
+const aiProfileJsonSchema: JsonSchemaDefinition = {
   type: "object",
   properties: {
     one_liner: {
@@ -268,7 +265,7 @@ const aiVerdictSchema: Schema = {
   required: ["quick_decision", "winners_by_profile", "key_differences"],
 };
 
-const aiVerdictClaudeSchema: ClaudeJsonSchema = {
+const aiVerdictJsonSchema: JsonSchemaDefinition = {
   type: "object",
   properties: {
     quick_decision: {
@@ -330,10 +327,7 @@ Regras obrigatórias de redação:
     taskLabel: "ai_profile",
     prompt,
     geminiSchema: aiProfileSchema,
-    claudeToolName: "save_product_ai_profile",
-    claudeToolDescription:
-      "Salva o perfil traduzido do produto para compradores iniciantes.",
-    claudeSchema: aiProfileClaudeSchema,
+    jsonSchema: aiProfileJsonSchema,
     temperature: 0.4,
   });
 
@@ -404,10 +398,7 @@ Regras obrigatórias:
     taskLabel: "ai_verdict",
     prompt,
     geminiSchema: aiVerdictSchema,
-    claudeToolName: "save_comparison_ai_verdict",
-    claudeToolDescription:
-      "Salva o veredito de comparação por perfil de uso entre dois produtos.",
-    claudeSchema: aiVerdictClaudeSchema,
+    jsonSchema: aiVerdictJsonSchema,
     temperature: 0.35,
   });
 
@@ -485,7 +476,7 @@ const researchedProductSchema: Schema = {
   required: ["name", "brand", "category", "attributes"],
 };
 
-const researchedProductClaudeSchema: ClaudeJsonSchema = {
+const researchedProductJsonSchema: JsonSchemaDefinition = {
   type: "object",
   properties: {
     name: { type: "string" },
@@ -519,7 +510,7 @@ interface RawResearchedProductResponse {
  * Fallback inteligente quando a URL falha/bloqueia ou quando o produto é
  * informado apenas pelo nome: pesquisa especificações reais via Gemini
  * (com Google Search Grounding quando disponível) e, se o Gemini falhar,
- * cai automaticamente no Claude.
+ * cai automaticamente na Groq (gratuita).
  */
 export async function researchProductWithGemini(input: {
   query: string;
@@ -570,10 +561,7 @@ Regras obrigatórias:
       taskLabel: "product_research",
       prompt: normalizePrompt,
       geminiSchema: researchedProductSchema,
-      claudeToolName: "save_researched_product",
-      claudeToolDescription:
-        "Salva a ficha técnica estruturada de um produto de tecnologia pesquisado.",
-      claudeSchema: researchedProductClaudeSchema,
+      jsonSchema: researchedProductJsonSchema,
       temperature: 0.2,
     });
 
