@@ -1,0 +1,65 @@
+# Contexto e Objetivo
+Quero construir um site web de reviews e comparações de produtos de tecnologia voltado para **compradores iniciantes** (no estilo Versus.com, mas focado em traduzir fichas técnicas para linguagem simples e ajudar na decisão de compra).
+O objetivo principal do site é monetização via **Google AdSense** e links de afiliados, com foco máximo em **SEO técnico, velocidade de carregamento e baixa manutenção**.
+
+# Stack Tecnológica
+- **Framework:** Next.js (App Router) com TypeScript
+- **Estilização:** Tailwind CSS (visual limpo, moderno, mobile-first e focado em leitura)
+- **Banco de Dados:** Supabase (PostgreSQL usando colunas `jsonb`)
+- **IA:** API do Google Gemini (usando Structured Outputs / JSON mode para garantir respostas padronizadas)
+- **Ingestão de Dados:** Script em Node.js/TypeScript consumindo a API pública de catálogo do Mercado Livre
+
+# Modelagem do Banco de Dados (Supabase)
+Crie um arquivo `supabase/schema.sql` com a seguinte estrutura:
+1. Tabela `products`:
+   - `id` (uuid, PK)
+   - `slug` (text, unique, not null)
+   - `name`, `brand`, `category` (text, not null)
+   - `image_url`, `affiliate_url` (text)
+   - `in_stock` (boolean, default true)
+   - `specs_raw` (jsonb, not null) -> ficha técnica bruta vinda da API
+   - `ai_profile` (jsonb, not null) -> JSON gerado pela IA contendo: `one_liner`, `best_for` (array), `avoid_if` (array), `translated_specs` (array de `{ label, meaning }`), e `real_world_feedback` (`{ praised: [], complained: [] }`)
+   - `updated_at` (timestamptz)
+
+2. Tabela `comparisons`:
+   - `id` (uuid, PK)
+   - `slug` (text, unique, not null) -> **Regra obrigatória:** sempre gerado em ordem alfabética (`[slugA, slugB].sort().join('-vs-')`) para evitar páginas duplicadas.
+   - `product_a_id`, `product_b_id` (uuid, FK para `products.id` com `on delete cascade`)
+   - `ai_verdict` (jsonb, not null) -> JSON gerado pela IA contendo: `quick_decision`, `winners_by_profile` (array de `{ profile, winner_slug, reason }`), e `key_differences` (array)
+   - `created_at` (timestamptz)
+
+# Funcionalidades Obrigatórias
+
+## 1. Script de Ingestão (`scripts/ingest-product.ts`)
+- Recebe um ID de produto do Mercado Livre (ou termo de busca) via CLI.
+- Consulta a API do Mercado Livre para extrair nome, marca, imagem e `attributes` (`specs_raw`).
+- Envia os dados para a API do Gemini com um prompt rigoroso para gerar o JSON `ai_profile` em português claro, sem jargões técnicos sem explicação e sem parecer texto robótico.
+- Faz upsert na tabela `products` do Supabase.
+
+## 2. Página de Produto (`/produto/[slug]`)
+- Renderização com cache/ISR (`revalidate = 86400`) para não sobrecarregar o Supabase.
+- Layout focado em decisão rápida:
+  - Resumo de 1 linha (`one_liner`) + foto + botão de ver preço/afiliado.
+  - Blocos visuais de "Para quem é" (`best_for`) e "Evite se" (`avoid_if`).
+  - Tabela de "Ficha Técnica Traduzida" (`translated_specs`), explicando o impacto real de cada spec no dia a dia.
+  - Bloco "O que ninguém te conta" (`real_world_feedback`).
+  - Seção de comparações sugeridas com outros produtos da mesma categoria.
+
+## 3. Página de Comparação (`/comparar/[slug]`)
+- Extrai os dois slugs da URL e normaliza para ordem alfabética (redireciona 301 se vier invertido).
+- **Lazy Generation (Geração sob demanda):**
+  - Busca a comparação na tabela `comparisons`.
+  - Se não existir no banco, busca os dois produtos em `products`, chama a API do Gemini para gerar o `ai_verdict`, salva na tabela `comparisons` e renderiza a página.
+- Em vez de notas numéricas arbitrárias, exibe o **Veredito por Perfil de Uso** (`winners_by_profile`), resumo da decisão (`quick_decision`) e tabela comparativa lado a lado.
+
+## 4. Home (`/`) e Categorias (`/categoria/[category]`)
+- Barra de busca simples de produtos, seletor rápido "Compare dois produtos" (dropdown A vs B) e listagem por categoria.
+
+# Requisitos de SEO e AdSense
+- Configurar `generateMetadata` dinâmico em todas as páginas (título, descrição e canonical URL).
+- Incluir JSON-LD (`Product` schema) nas páginas de produto.
+- Criar um componente `<AdSlot />` reutilizável com altura mínima reservada (`min-h`) para evitar Cumulative Layout Shift (CLS) quando o Google AdSense for ativado.
+- Criar um arquivo `.env.example` com todas as chaves necessárias (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`).
+
+# Plano de Execução
+Comece estruturando o projeto, criando o `supabase/schema.sql`, o `.env.example` e os tipos TypeScript (`types/database.ts`). Em seguida, implemente o cliente do Supabase, o serviço do Gemini com Structured Outputs, o script de ingestão e, por fim, as páginas e componentes.
