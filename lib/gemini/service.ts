@@ -1,5 +1,11 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
-import type { AiProfile, AiVerdict, Product, SpecsRaw } from "@/types/database";
+import type {
+  AiProfile,
+  AiVerdict,
+  MercadoLivreRawAttribute,
+  Product,
+  SpecsRaw,
+} from "@/types/database";
 
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 
@@ -274,5 +280,158 @@ Regras obrigatórias:
     key_differences: Array.isArray(parsed.key_differences)
       ? parsed.key_differences
       : [],
+  };
+}
+
+export interface ResearchedProductData {
+  name: string;
+  brand: string;
+  category: string;
+  price: number | null;
+  attributes: MercadoLivreRawAttribute[];
+}
+
+const researchedProductSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    name: {
+      type: Type.STRING,
+      description:
+        "Nome comercial limpo e oficial do produto no Brasil (ex: 'Samsung Galaxy A55 5G 256GB').",
+    },
+    brand: {
+      type: Type.STRING,
+      description: "Marca oficial do produto (ex: 'Samsung', 'Motorola', 'Apple').",
+    },
+    category: {
+      type: Type.STRING,
+      description:
+        "Categoria em slug simples em português (ex: 'smartphones', 'notebooks', 'fones-de-ouvido', 'smartwatches', 'tablets', 'monitores', 'smart-tvs').",
+    },
+    estimated_price_brl: {
+      type: Type.NUMBER,
+      description:
+        "Preço médio aproximado em Reais (BRL) no mercado brasileiro, ou 0 se incerto.",
+    },
+    attributes: {
+      type: Type.ARRAY,
+      description:
+        "Lista de 10 a 18 especificações técnicas reais e verificáveis do produto.",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          name: {
+            type: Type.STRING,
+            description:
+              "Nome da especificação (ex: 'Tela', 'Bateria', 'Processador', 'Memória RAM').",
+          },
+          value_name: {
+            type: Type.STRING,
+            description:
+              "Valor técnico claro (ex: '6,6 polegadas Super AMOLED 120 Hz', '5000 mAh').",
+          },
+        },
+        required: ["name", "value_name"],
+      },
+    },
+  },
+  required: ["name", "brand", "category", "attributes"],
+};
+
+interface RawResearchedProductResponse {
+  name?: string;
+  brand?: string;
+  category?: string;
+  estimated_price_brl?: number;
+  attributes?: Array<{ name?: string; value_name?: string }>;
+}
+
+/**
+ * Fallback inteligente quando a URL falha/bloqueia ou quando o produto é
+ * informado apenas pelo nome: pesquisa especificações reais via Gemini
+ * (com Google Search Grounding quando disponível) e devolve ficha estruturada.
+ */
+export async function researchProductWithGemini(input: {
+  query: string;
+  categoryHint?: string;
+}): Promise<ResearchedProductData> {
+  const ai = getGeminiClient();
+  const model = getGeminiModel();
+
+  let groundedNotes = "";
+  try {
+    const searchResponse = await ai.models.generateContent({
+      model,
+      contents: `Pesquise a ficha técnica oficial e atualizada no Brasil do produto "${input.query}"${
+        input.categoryHint ? ` (categoria sugerida: ${input.categoryHint})` : ""
+      }. Liste nome comercial exato, marca, categoria, faixa de preço aproximada em BRL e as principais especificações técnicas reais (tela, processador, RAM, armazenamento, bateria, câmeras, conectividade, peso, diferenciais). Seja factual e objetivo.`,
+      config: {
+        tools: [{ googleSearch: {} }],
+        temperature: 0.2,
+      },
+    });
+    groundedNotes = searchResponse.text?.trim() || "";
+  } catch (err) {
+    console.warn(
+      "[Gemini Fallback] Google Search Grounding indisponível; usando conhecimento base do modelo:",
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+
+  const normalizePrompt = `
+Você é um catalogador técnico preciso. Estruture os dados reais do produto de tecnologia abaixo para o mercado brasileiro.
+
+Entrada solicitada: ${input.query}
+${input.categoryHint ? `Categoria sugerida: ${input.categoryHint}` : ""}
+${groundedNotes ? `\nDados pesquisados na web:\n${groundedNotes.slice(0, 6000)}` : ""}
+
+Regras obrigatórias:
+1. Não invente especificações. Use apenas dados reais e reconhecidos do modelo.
+2. Padronize o nome oficial do produto de forma limpa e amigável para SEO.
+3. Forneça entre 10 e 18 atributos técnicos objetivos em português.
+4. Em "estimated_price_brl", informe um número aproximado em BRL ou 0 se não houver referência confiável.
+5. Preencha exatamente o schema JSON solicitado.
+`.trim();
+
+  const structuredResponse = await ai.models.generateContent({
+    model,
+    contents: normalizePrompt,
+    config: {
+      responseMimeType: "application/json",
+      responseSchema: researchedProductSchema,
+      temperature: 0.2,
+    },
+  });
+
+  if (!structuredResponse.text) {
+    throw new Error(
+      "A API do Gemini retornou uma resposta vazia no fallback de pesquisa de produto."
+    );
+  }
+
+  const parsed = JSON.parse(
+    structuredResponse.text
+  ) as RawResearchedProductResponse;
+
+  const cleanAttributes: MercadoLivreRawAttribute[] = (parsed.attributes ?? [])
+    .filter((attr) => Boolean(attr.name && attr.value_name))
+    .map((attr, idx) => ({
+      id: `GEMINI_SPEC_${idx + 1}`,
+      name: String(attr.name).trim(),
+      value_name: String(attr.value_name).trim(),
+    }));
+
+  const price =
+    typeof parsed.estimated_price_brl === "number" &&
+    parsed.estimated_price_brl > 0
+      ? Math.round(parsed.estimated_price_brl)
+      : null;
+
+  return {
+    name: parsed.name?.trim() || input.query.trim(),
+    brand: parsed.brand?.trim() || input.query.trim().split(" ")[0] || "Genérica",
+    category: parsed.category?.trim() || input.categoryHint || "tecnologia",
+    price,
+    attributes: cleanAttributes,
   };
 }
