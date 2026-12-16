@@ -1,4 +1,10 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
+import {
+  generateStructuredWithClaude,
+  getClaudeModel,
+  hasClaudeApiKey,
+  type ClaudeJsonSchema,
+} from "@/lib/ai/claude";
 import type {
   AiProfile,
   AiVerdict,
@@ -7,10 +13,14 @@ import type {
   SpecsRaw,
 } from "@/types/database";
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-pro-latest";
+
+function hasGeminiApiKey(): boolean {
+  return Boolean(process.env.GEMINI_API_KEY?.trim());
+}
 
 function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
       "Variável GEMINI_API_KEY não configurada. Adicione sua chave da API do Google Gemini no .env.local."
@@ -21,6 +31,77 @@ function getGeminiClient(): GoogleGenAI {
 
 function getGeminiModel(): string {
   return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+}
+
+/**
+ * Executa geração estruturada no Gemini (padrão: gemini-pro-latest) e, em caso
+ * de falha (ou ausência de chave Gemini), aciona automaticamente o Claude.
+ */
+async function generateStructuredJsonWithFallback<T>(options: {
+  taskLabel: string;
+  prompt: string;
+  geminiSchema: Schema;
+  claudeToolName: string;
+  claudeToolDescription: string;
+  claudeSchema: ClaudeJsonSchema;
+  temperature?: number;
+}): Promise<T> {
+  let geminiError: unknown = null;
+
+  if (hasGeminiApiKey()) {
+    const model = getGeminiModel();
+    try {
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model,
+        contents: options.prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: options.geminiSchema,
+          temperature: options.temperature ?? 0.35,
+        },
+      });
+
+      if (!response.text) {
+        throw new Error(
+          `A API do Gemini (${model}) retornou uma resposta vazia para ${options.taskLabel}.`
+        );
+      }
+
+      return JSON.parse(response.text) as T;
+    } catch (err) {
+      geminiError = err;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (hasClaudeApiKey()) {
+        console.warn(
+          `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}. Acionando fallback Claude (${getClaudeModel()})...`
+        );
+      }
+    }
+  } else if (hasClaudeApiKey()) {
+    console.warn(
+      `[AI] GEMINI_API_KEY não configurada. Usando fallback Claude (${getClaudeModel()}) em ${options.taskLabel}...`
+    );
+  }
+
+  if (hasClaudeApiKey()) {
+    return generateStructuredWithClaude<T>({
+      prompt: options.prompt,
+      toolName: options.claudeToolName,
+      toolDescription: options.claudeToolDescription,
+      inputSchema: options.claudeSchema,
+    });
+  }
+
+  if (geminiError instanceof Error) {
+    throw new Error(
+      `${geminiError.message} (Configure também ANTHROPIC_API_KEY no .env.local para habilitar o fallback automático via Claude.)`
+    );
+  }
+
+  throw new Error(
+    "Nenhuma chave de IA configurada. Defina GEMINI_API_KEY (e opcionalmente ANTHROPIC_API_KEY para fallback) no .env.local."
+  );
 }
 
 const aiProfileSchema: Schema = {
@@ -93,6 +174,57 @@ const aiProfileSchema: Schema = {
   ],
 };
 
+const aiProfileClaudeSchema: ClaudeJsonSchema = {
+  type: "object",
+  properties: {
+    one_liner: {
+      type: "string",
+      description:
+        "Resumo direto em 1 frase curta (máximo 180 caracteres) dizendo o que este produto faz de melhor para um comprador iniciante.",
+    },
+    best_for: {
+      type: "array",
+      description:
+        "Lista de 3 a 5 perfis ou cenários reais para os quais este produto é uma ótima escolha.",
+      items: { type: "string" },
+    },
+    avoid_if: {
+      type: "array",
+      description:
+        "Lista de 3 a 4 motivos honestos e claros pelos quais o comprador deve evitar este produto.",
+      items: { type: "string" },
+    },
+    translated_specs: {
+      type: "array",
+      description:
+        "De 6 a 10 especificações principais traduzidas para impacto prático no dia a dia.",
+      items: {
+        type: "object",
+        properties: {
+          label: { type: "string" },
+          meaning: { type: "string" },
+        },
+        required: ["label", "meaning"],
+      },
+    },
+    real_world_feedback: {
+      type: "object",
+      properties: {
+        praised: { type: "array", items: { type: "string" } },
+        complained: { type: "array", items: { type: "string" } },
+      },
+      required: ["praised", "complained"],
+    },
+  },
+  required: [
+    "one_liner",
+    "best_for",
+    "avoid_if",
+    "translated_specs",
+    "real_world_feedback",
+  ],
+};
+
 const aiVerdictSchema: Schema = {
   type: Type.OBJECT,
   properties: {
@@ -136,14 +268,40 @@ const aiVerdictSchema: Schema = {
   required: ["quick_decision", "winners_by_profile", "key_differences"],
 };
 
+const aiVerdictClaudeSchema: ClaudeJsonSchema = {
+  type: "object",
+  properties: {
+    quick_decision: {
+      type: "string",
+      description:
+        "Resumo objetivo em 2 ou 3 frases respondendo direto qual comprar dependendo da prioridade do comprador.",
+    },
+    winners_by_profile: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          profile: { type: "string" },
+          winner_slug: { type: "string" },
+          reason: { type: "string" },
+        },
+        required: ["profile", "winner_slug", "reason"],
+      },
+    },
+    key_differences: {
+      type: "array",
+      items: { type: "string" },
+    },
+  },
+  required: ["quick_decision", "winners_by_profile", "key_differences"],
+};
+
 export async function generateProductAiProfile(input: {
   name: string;
   brand: string;
   category: string;
   specsRaw: SpecsRaw;
 }): Promise<AiProfile> {
-  const ai = getGeminiClient();
-
   const compactAttributes = (input.specsRaw.attributes ?? [])
     .filter((attr) => attr.value_name && attr.value_name.trim().length > 0)
     .slice(0, 45)
@@ -168,21 +326,16 @@ Regras obrigatórias de redação:
 5. Preencha exatamente o schema JSON solicitado.
 `.trim();
 
-  const response = await ai.models.generateContent({
-    model: getGeminiModel(),
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: aiProfileSchema,
-      temperature: 0.4,
-    },
+  const parsed = await generateStructuredJsonWithFallback<AiProfile>({
+    taskLabel: "ai_profile",
+    prompt,
+    geminiSchema: aiProfileSchema,
+    claudeToolName: "save_product_ai_profile",
+    claudeToolDescription:
+      "Salva o perfil traduzido do produto para compradores iniciantes.",
+    claudeSchema: aiProfileClaudeSchema,
+    temperature: 0.4,
   });
-
-  if (!response.text) {
-    throw new Error("A API do Gemini retornou uma resposta vazia para ai_profile.");
-  }
-
-  const parsed = JSON.parse(response.text) as AiProfile;
 
   return {
     one_liner: parsed.one_liner?.trim() || `${input.name} da ${input.brand}.`,
@@ -206,8 +359,6 @@ export async function generateComparisonAiVerdict(
   productA: Product,
   productB: Product
 ): Promise<AiVerdict> {
-  const ai = getGeminiClient();
-
   const formatProductSummary = (p: Product) => {
     const specs = (p.ai_profile?.translated_specs ?? [])
       .map((s) => `  - ${s.label}: ${s.meaning}`)
@@ -249,21 +400,17 @@ Regras obrigatórias:
 5. Preencha exatamente o schema JSON solicitado.
 `.trim();
 
-  const response = await ai.models.generateContent({
-    model: getGeminiModel(),
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: aiVerdictSchema,
-      temperature: 0.35,
-    },
+  const parsed = await generateStructuredJsonWithFallback<AiVerdict>({
+    taskLabel: "ai_verdict",
+    prompt,
+    geminiSchema: aiVerdictSchema,
+    claudeToolName: "save_comparison_ai_verdict",
+    claudeToolDescription:
+      "Salva o veredito de comparação por perfil de uso entre dois produtos.",
+    claudeSchema: aiVerdictClaudeSchema,
+    temperature: 0.35,
   });
 
-  if (!response.text) {
-    throw new Error("A API do Gemini retornou uma resposta vazia para ai_verdict.");
-  }
-
-  const parsed = JSON.parse(response.text) as AiVerdict;
   const allowedSlugs = new Set([productA.slug, productB.slug, "empate"]);
 
   const sanitizedWinners = (parsed.winners_by_profile ?? []).map((item) => ({
@@ -338,6 +485,28 @@ const researchedProductSchema: Schema = {
   required: ["name", "brand", "category", "attributes"],
 };
 
+const researchedProductClaudeSchema: ClaudeJsonSchema = {
+  type: "object",
+  properties: {
+    name: { type: "string" },
+    brand: { type: "string" },
+    category: { type: "string" },
+    estimated_price_brl: { type: "number" },
+    attributes: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          value_name: { type: "string" },
+        },
+        required: ["name", "value_name"],
+      },
+    },
+  },
+  required: ["name", "brand", "category", "attributes"],
+};
+
 interface RawResearchedProductResponse {
   name?: string;
   brand?: string;
@@ -349,33 +518,36 @@ interface RawResearchedProductResponse {
 /**
  * Fallback inteligente quando a URL falha/bloqueia ou quando o produto é
  * informado apenas pelo nome: pesquisa especificações reais via Gemini
- * (com Google Search Grounding quando disponível) e devolve ficha estruturada.
+ * (com Google Search Grounding quando disponível) e, se o Gemini falhar,
+ * cai automaticamente no Claude.
  */
 export async function researchProductWithGemini(input: {
   query: string;
   categoryHint?: string;
 }): Promise<ResearchedProductData> {
-  const ai = getGeminiClient();
-  const model = getGeminiModel();
-
   let groundedNotes = "";
-  try {
-    const searchResponse = await ai.models.generateContent({
-      model,
-      contents: `Pesquise a ficha técnica oficial e atualizada no Brasil do produto "${input.query}"${
-        input.categoryHint ? ` (categoria sugerida: ${input.categoryHint})` : ""
-      }. Liste nome comercial exato, marca, categoria, faixa de preço aproximada em BRL e as principais especificações técnicas reais (tela, processador, RAM, armazenamento, bateria, câmeras, conectividade, peso, diferenciais). Seja factual e objetivo.`,
-      config: {
-        tools: [{ googleSearch: {} }],
-        temperature: 0.2,
-      },
-    });
-    groundedNotes = searchResponse.text?.trim() || "";
-  } catch (err) {
-    console.warn(
-      "[Gemini Fallback] Google Search Grounding indisponível; usando conhecimento base do modelo:",
-      err instanceof Error ? err.message : String(err)
-    );
+
+  if (hasGeminiApiKey()) {
+    const model = getGeminiModel();
+    try {
+      const ai = getGeminiClient();
+      const searchResponse = await ai.models.generateContent({
+        model,
+        contents: `Pesquise a ficha técnica oficial e atualizada no Brasil do produto "${input.query}"${
+          input.categoryHint ? ` (categoria sugerida: ${input.categoryHint})` : ""
+        }. Liste nome comercial exato, marca, categoria, faixa de preço aproximada em BRL e as principais especificações técnicas reais (tela, processador, RAM, armazenamento, bateria, câmeras, conectividade, peso, diferenciais). Seja factual e objetivo.`,
+        config: {
+          tools: [{ googleSearch: {} }],
+          temperature: 0.2,
+        },
+      });
+      groundedNotes = searchResponse.text?.trim() || "";
+    } catch (err) {
+      console.warn(
+        `[AI] Google Search Grounding no Gemini (${model}) indisponível; seguindo sem grounding:`,
+        err instanceof Error ? err.message : String(err)
+      );
+    }
   }
 
   const normalizePrompt = `
@@ -393,30 +565,22 @@ Regras obrigatórias:
 5. Preencha exatamente o schema JSON solicitado.
 `.trim();
 
-  const structuredResponse = await ai.models.generateContent({
-    model,
-    contents: normalizePrompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: researchedProductSchema,
+  const parsed =
+    await generateStructuredJsonWithFallback<RawResearchedProductResponse>({
+      taskLabel: "product_research",
+      prompt: normalizePrompt,
+      geminiSchema: researchedProductSchema,
+      claudeToolName: "save_researched_product",
+      claudeToolDescription:
+        "Salva a ficha técnica estruturada de um produto de tecnologia pesquisado.",
+      claudeSchema: researchedProductClaudeSchema,
       temperature: 0.2,
-    },
-  });
-
-  if (!structuredResponse.text) {
-    throw new Error(
-      "A API do Gemini retornou uma resposta vazia no fallback de pesquisa de produto."
-    );
-  }
-
-  const parsed = JSON.parse(
-    structuredResponse.text
-  ) as RawResearchedProductResponse;
+    });
 
   const cleanAttributes: MercadoLivreRawAttribute[] = (parsed.attributes ?? [])
     .filter((attr) => Boolean(attr.name && attr.value_name))
     .map((attr, idx) => ({
-      id: `GEMINI_SPEC_${idx + 1}`,
+      id: `AI_SPEC_${idx + 1}`,
       name: String(attr.name).trim(),
       value_name: String(attr.value_name).trim(),
     }));
