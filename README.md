@@ -7,7 +7,7 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
 - **Next.js 15 (App Router)** + TypeScript
 - **Tailwind CSS** (mobile-first, focado em leitura)
 - **Supabase (PostgreSQL + JSONB)**
-- **IA Principal + Fallback:** Google Gemini API (`gemini-pro-latest`, `@google/genai`) com Structured Outputs e Google Search Grounding + fallback automático para **Anthropic Claude (`claude-sonnet-5-5`)**
+- **IA Principal + Fallback:** Google Gemini API (`gemini-pro-latest`, `@google/genai`) com Structured Outputs e Google Search Grounding + fallback gratuito via **Groq (`llama-3.3-70b-versatile`)**
 - **Script CLI de Ingestão** por **URL de produto** (JSON-LD / OpenGraph / tabelas técnicas), **lote JSON/CSV** e **fallback automático via Gemini**
 
 ## Configuração Rápida
