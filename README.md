@@ -1,4 +1,4 @@
-# DecidaTech — Reviews e Comparações Tech para Iniciantes
+# ComparaTech — Reviews e Comparações Tech para Iniciantes
 
 Site de reviews e comparações de produtos de tecnologia focado em **compradores iniciantes**, traduzindo fichas técnicas para linguagem simples, com foco em **SEO técnico**, velocidade de carregamento (**ISR**) e monetização via **Google AdSense** e links de afiliados.
 
@@ -7,8 +7,8 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
 - **Next.js 15 (App Router)** + TypeScript
 - **Tailwind CSS** (mobile-first, focado em leitura)
 - **Supabase (PostgreSQL + JSONB)**
-- **Google Gemini API (`@google/genai`)** com Structured Outputs
-- **Script CLI de Ingestão** consumindo a API pública do Mercado Livre
+- **Google Gemini API (`@google/genai`)** com Structured Outputs e Google Search Grounding
+- **Script CLI de Ingestão** por **URL de produto** (JSON-LD / OpenGraph / tabelas técnicas), **lote JSON/CSV** e **fallback automático via Gemini**
 
 ## Configuração Rápida
 
@@ -17,7 +17,7 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
    npm install
    ```
 
-2. Copie o arquivo de variáveis de ambiente e preencha suas chaves:
+2. Copie o arquivo de variáveis de ambiente e preencha suas chaves no `.env.local`:
    ```bash
    cp .env.example .env.local
    ```
@@ -25,10 +25,19 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
 3. Execute o script SQL [supabase/schema.sql](supabase/schema.sql) no **SQL Editor** do seu projeto Supabase.
 
 4. Ingira seus primeiros produtos via CLI:
-   ```bash
-   npm run ingest -- "Samsung Galaxy A55 256GB" --category smartphones
-   npm run ingest -- MLB36977199
-   ```
+   - **Por URL de produto** (site do fabricante ou loja; se a página bloquear ou tiver poucas specs, o Gemini completa automaticamente):
+     ```bash
+     npm run ingest -- "https://www.samsung.com/br/smartphones/galaxy-a/galaxy-a55-5g/" --category smartphones --affiliate "https://amzn.to/seu-link"
+     ```
+   - **Pelo nome do produto** (fallback direto via Gemini com busca web):
+     ```bash
+     npm run ingest -- "Samsung Galaxy A55 5G 256GB" --category smartphones
+     ```
+   - **Em lote via JSON ou CSV** (use os templates em `data/`):
+     ```bash
+     npm run ingest:batch -- data/products.example.json
+     npm run ingest:batch -- data/products.example.csv
+     ```
 
 5. Inicie o servidor local:
    ```bash
