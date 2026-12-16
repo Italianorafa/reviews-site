@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "ingest": "tsx scripts/ingest-product.ts"
+    "ingest": "tsx scripts/ingest-product.ts",
+    "ingest:batch": "tsx scripts/ingest-product.ts --file"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

@@ -1,346 +1,425 @@
 import { config as loadEnv } from "dotenv";
+import fs from "node:fs";
 import path from "node:path";
 import { getSupabaseAdminClient } from "../lib/supabase/server";
-import { generateProductAiProfile } from "../lib/gemini/service";
+import {
+  generateProductAiProfile,
+  researchProductWithGemini,
+} from "../lib/gemini/service";
+import {
+  extractProductFromUrl,
+  isHttpUrl,
+  normalizeCategorySlug,
+  type ExtractedProductData,
+} from "../lib/sources/url-extractor";
 import { slugify } from "../lib/utils";
-import type { MercadoLivreRawAttribute, SpecsRaw } from "../types/database";
+import type { MercadoLivreRawAttribute } from "../types/database";
 
 // Carrega .env.local (prioridade) e .env
 loadEnv({ path: path.resolve(process.cwd(), ".env.local") });
 loadEnv({ path: path.resolve(process.cwd(), ".env") });
 
-interface CliOptions {
+type SourceMode = "auto" | "url" | "gemini";
+
+interface IngestItemOptions {
   input: string;
+  source: SourceMode;
   categoryOverride?: string;
   affiliateOverride?: string;
+  imageOverride?: string;
   slugOverride?: string;
 }
 
-interface MercadoLivreAttributeResponse {
-  id?: string;
-  name?: string;
-  value_name?: string | null;
+interface ParsedCliArgs {
+  filePath?: string;
+  singleItem?: IngestItemOptions;
+  defaultSource: SourceMode;
+  delayMs: number;
 }
 
-interface MercadoLivrePicture {
+interface BatchRecord {
+  input?: string;
   url?: string;
-  secure_url?: string;
+  name?: string;
+  category?: string;
+  affiliate?: string;
+  affiliate_url?: string;
+  image?: string;
+  image_url?: string;
+  slug?: string;
+  source?: string;
 }
 
-interface MercadoLivreCatalogProduct {
-  id: string;
-  name: string;
-  domain_id?: string;
-  permalink?: string;
-  status?: string;
-  pictures?: MercadoLivrePicture[];
-  attributes?: MercadoLivreAttributeResponse[];
-  buy_box_winner?: {
-    price?: number;
-    currency_id?: string;
-    item_id?: string;
-  } | null;
+function parseSourceMode(raw?: string): SourceMode {
+  const val = raw?.trim().toLowerCase();
+  if (!val || val === "auto") return "auto";
+  if (val === "url" || val === "gemini") return val;
+  throw new Error(
+    `Valor inválido para --source: "${raw}". Use: auto, url ou gemini.`
+  );
 }
 
-interface MercadoLivreItem {
-  id: string;
-  title: string;
-  category_id?: string;
-  price?: number;
-  currency_id?: string;
-  available_quantity?: number;
-  permalink?: string;
-  thumbnail?: string;
-  pictures?: MercadoLivrePicture[];
-  attributes?: MercadoLivreAttributeResponse[];
+function printUsage(): void {
+  console.error(
+    [
+      "Uso (produto único):",
+      "  npm run ingest -- <URL_do_produto_ou_nome> [opções]",
+      "",
+      "Uso (em lote via JSON ou CSV):",
+      "  npm run ingest:batch -- data/products.example.json",
+      "  npm run ingest -- --file data/products.example.csv",
+      "",
+      "Opções:",
+      "  --file <caminho>            Importa uma lista de produtos (.json ou .csv)",
+      "  --source <auto|url|gemini>  Fonte (padrão: auto = URL -> fallback Gemini)",
+      "  --category <slug>           Força a categoria (ex: smartphones, notebooks)",
+      "  --affiliate <url>           Define o link de afiliado",
+      "  --image <url>               Define manualmente a URL da imagem",
+      "  --slug <slug>               Define manualmente o slug do produto",
+      "  --delay <ms>                Pausa entre itens no modo lote (padrão: 1500)",
+      "",
+      "Exemplos:",
+      '  npm run ingest -- "https://www.samsung.com/br/smartphones/galaxy-a/galaxy-a55-5g/" --category smartphones --affiliate "https://amzn.to/seu-link"',
+      '  npm run ingest -- "Samsung Galaxy A55 256GB" --category smartphones',
+    ].join("\n")
+  );
 }
 
-interface ExtractedProductData {
-  sourceId: string;
-  name: string;
-  brand: string;
-  category: string;
-  imageUrl: string | null;
-  affiliateUrl: string | null;
-  inStock: boolean;
-  specsRaw: SpecsRaw;
-}
-
-function parseCliArgs(argv: string[]): CliOptions {
+function parseCliArgs(argv: string[]): ParsedCliArgs {
   const positional: string[] = [];
+  let filePath: string | undefined;
+  let source: SourceMode = "auto";
   let categoryOverride: string | undefined;
   let affiliateOverride: string | undefined;
+  let imageOverride: string | undefined;
   let slugOverride: string | undefined;
+  let delayMs = 1500;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--category" && argv[i + 1]) {
+    if (arg === "--file" && argv[i + 1]) {
+      filePath = argv[i + 1];
+      i += 1;
+    } else if (arg === "--source" && argv[i + 1]) {
+      source = parseSourceMode(argv[i + 1]);
+      i += 1;
+    } else if (arg === "--category" && argv[i + 1]) {
       categoryOverride = argv[i + 1];
       i += 1;
     } else if (arg === "--affiliate" && argv[i + 1]) {
       affiliateOverride = argv[i + 1];
       i += 1;
+    } else if (arg === "--image" && argv[i + 1]) {
+      imageOverride = argv[i + 1];
+      i += 1;
     } else if (arg === "--slug" && argv[i + 1]) {
       slugOverride = argv[i + 1];
+      i += 1;
+    } else if (arg === "--delay" && argv[i + 1]) {
+      const parsedDelay = Number.parseInt(argv[i + 1], 10);
+      if (Number.isFinite(parsedDelay) && parsedDelay >= 0) {
+        delayMs = parsedDelay;
+      }
       i += 1;
     } else if (!arg.startsWith("--")) {
       positional.push(arg);
     }
   }
 
+  if (filePath) {
+    return { filePath, defaultSource: source, delayMs };
+  }
+
   const input = positional.join(" ").trim();
   if (!input) {
-    console.error(
-      [
-        "Uso: npm run ingest -- <ID_MLB_ou_termo_de_busca> [--category <slug>] [--affiliate <url>] [--slug <slug>]",
-        'Exemplos:',
-        '  npm run ingest -- MLB36977199',
-        '  npm run ingest -- "Samsung Galaxy A55 256GB" --category smartphones',
-      ].join("\n")
-    );
+    printUsage();
     process.exit(1);
   }
 
-  return { input, categoryOverride, affiliateOverride, slugOverride };
-}
-
-function buildMlHeaders(): HeadersInit {
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    "User-Agent": "ReviewsSiteIngest/1.0",
-  };
-  if (process.env.MERCADOLIBRE_ACCESS_TOKEN) {
-    headers.Authorization = `Bearer ${process.env.MERCADOLIBRE_ACCESS_TOKEN}`;
-  }
-  return headers;
-}
-
-async function fetchJson<T>(url: string): Promise<T | null> {
-  const response = await fetch(url, { headers: buildMlHeaders() });
-  if (!response.ok) {
-    return null;
-  }
-  return (await response.json()) as T;
-}
-
-function normalizeAttributes(
-  raw?: MercadoLivreAttributeResponse[]
-): MercadoLivreRawAttribute[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((attr) => Boolean(attr.name && attr.value_name))
-    .map((attr) => ({
-      id: attr.id,
-      name: String(attr.name),
-      value_name: attr.value_name ?? null,
-    }));
-}
-
-function extractBrand(attributes: MercadoLivreRawAttribute[], name: string): string {
-  const brandAttr = attributes.find(
-    (attr) =>
-      attr.id === "BRAND" || attr.name.toLowerCase() === "marca"
-  );
-  if (brandAttr?.value_name) {
-    return brandAttr.value_name.trim();
-  }
-  return name.split(" ")[0] || "Genérica";
-}
-
-function normalizeCategorySlug(rawCategory: string): string {
-  const normalized = slugify(rawCategory);
-  if (normalized.includes("celular") || normalized.includes("smartphone")) {
-    return "smartphones";
-  }
-  if (normalized.includes("notebook") || normalized.includes("laptop")) {
-    return "notebooks";
-  }
-  if (normalized.includes("fone") || normalized.includes("headphone") || normalized.includes("earphone")) {
-    return "fones-de-ouvido";
-  }
-  if (normalized.includes("smartwatch") || normalized.includes("relogio")) {
-    return "smartwatches";
-  }
-  if (normalized.includes("tablet")) {
-    return "tablets";
-  }
-  if (normalized.includes("monitor")) {
-    return "monitores";
-  }
-  if (normalized.includes("tv") || normalized.includes("televisor")) {
-    return "smart-tvs";
-  }
-  return normalized || "tecnologia";
-}
-
-function upgradeMlImageUrl(url?: string | null): string | null {
-  if (!url) return null;
-  return url
-    .replace(/^http:\/\//i, "https://")
-    .replace(/-I\.jpg$/i, "-O.jpg");
-}
-
-async function resolveCategoryName(categoryId?: string): Promise<string> {
-  if (!categoryId) return "tecnologia";
-  const data = await fetchJson<{ name?: string }>(
-    `https://api.mercadolibre.com/categories/${encodeURIComponent(categoryId)}`
-  );
-  return data?.name || "tecnologia";
-}
-
-async function fetchFromCatalogProduct(
-  productId: string
-): Promise<ExtractedProductData | null> {
-  const catalog = await fetchJson<MercadoLivreCatalogProduct>(
-    `https://api.mercadolibre.com/products/${encodeURIComponent(productId)}`
-  );
-
-  if (!catalog || !catalog.name) {
-    return null;
-  }
-
-  const attributes = normalizeAttributes(catalog.attributes);
-  const brand = extractBrand(attributes, catalog.name);
-  const rawCategory = catalog.domain_id
-    ? catalog.domain_id.replace(/^MLB-/i, "").replace(/_/g, " ")
-    : "tecnologia";
-  const imageUrl = upgradeMlImageUrl(
-    catalog.pictures?.[0]?.secure_url || catalog.pictures?.[0]?.url
-  );
-
   return {
-    sourceId: catalog.id,
-    name: catalog.name.trim(),
-    brand,
-    category: normalizeCategorySlug(rawCategory),
-    imageUrl,
-    affiliateUrl: catalog.permalink ?? null,
-    inStock: catalog.status !== "inactive",
-    specsRaw: {
-      source: "mercadolivre_catalog",
-      source_id: catalog.id,
-      category_id: catalog.domain_id,
-      category_name: rawCategory,
-      price: catalog.buy_box_winner?.price ?? null,
-      currency_id: catalog.buy_box_winner?.currency_id ?? "BRL",
-      permalink: catalog.permalink ?? null,
-      attributes,
+    defaultSource: source,
+    delayMs,
+    singleItem: {
+      input,
+      source,
+      categoryOverride,
+      affiliateOverride,
+      imageOverride,
+      slugOverride,
     },
   };
 }
 
-async function fetchFromItem(
-  itemId: string
-): Promise<ExtractedProductData | null> {
-  const item = await fetchJson<MercadoLivreItem>(
-    `https://api.mercadolibre.com/items/${encodeURIComponent(itemId)}`
-  );
+function parseCsvLine(line: string, delimiter: string): string[] {
+  const fields: string[] = [];
+  let current = "";
+  let inQuotes = false;
 
-  if (!item || !item.title) {
-    return null;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      fields.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
   }
 
-  const attributes = normalizeAttributes(item.attributes);
-  const brand = extractBrand(attributes, item.title);
-  const categoryName = await resolveCategoryName(item.category_id);
-  const imageUrl = upgradeMlImageUrl(
-    item.pictures?.[0]?.secure_url ||
-      item.pictures?.[0]?.url ||
-      item.thumbnail
-  );
-
-  return {
-    sourceId: item.id,
-    name: item.title.trim(),
-    brand,
-    category: normalizeCategorySlug(categoryName),
-    imageUrl,
-    affiliateUrl: item.permalink ?? null,
-    inStock: (item.available_quantity ?? 1) > 0,
-    specsRaw: {
-      source: "mercadolivre_item",
-      source_id: item.id,
-      category_id: item.category_id,
-      category_name: categoryName,
-      price: item.price ?? null,
-      currency_id: item.currency_id ?? "BRL",
-      permalink: item.permalink ?? null,
-      attributes,
-    },
-  };
+  fields.push(current.trim());
+  return fields;
 }
 
-async function fetchMercadoLivreProduct(
-  input: string
-): Promise<ExtractedProductData> {
-  const idMatch = input.match(/^(MLB)-?(\d+)$/i);
+function parseCsvContent(rawContent: string): BatchRecord[] {
+  const cleaned = rawContent.replace(/^\uFEFF/, "");
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith("#"));
 
-  if (idMatch) {
-    const normalizedId = `MLB${idMatch[2]}`;
-    console.log(`[ML] Consultando produto pelo ID ${normalizedId}...`);
+  if (lines.length < 2) {
+    return [];
+  }
 
-    const catalogData = await fetchFromCatalogProduct(normalizedId);
-    if (catalogData) return catalogData;
+  const headerLine = lines[0];
+  const semicolonCount = (headerLine.match(/;/g) ?? []).length;
+  const commaCount = (headerLine.match(/,/g) ?? []).length;
+  const delimiter = semicolonCount > commaCount ? ";" : ",";
 
-    const itemData = await fetchFromItem(normalizedId);
-    if (itemData) return itemData;
+  const headers = parseCsvLine(headerLine, delimiter).map((h) =>
+    h.toLowerCase().trim()
+  );
 
+  const records: BatchRecord[] = [];
+  for (let i = 1; i < lines.length; i += 1) {
+    const values = parseCsvLine(lines[i], delimiter);
+    const row: Record<string, string> = {};
+    headers.forEach((header, idx) => {
+      if (values[idx]) {
+        row[header] = values[idx];
+      }
+    });
+    records.push(row as BatchRecord);
+  }
+
+  return records;
+}
+
+function loadBatchItems(
+  filePath: string,
+  defaultSource: SourceMode
+): IngestItemOptions[] {
+  const resolved = path.resolve(process.cwd(), filePath);
+  if (!fs.existsSync(resolved)) {
+    throw new Error(`Arquivo não encontrado: ${resolved}`);
+  }
+
+  const rawContent = fs.readFileSync(resolved, "utf-8");
+  const ext = path.extname(resolved).toLowerCase();
+
+  let records: BatchRecord[];
+  if (ext === ".json") {
+    const parsed: unknown = JSON.parse(rawContent);
+    if (!Array.isArray(parsed)) {
+      throw new Error(
+        "O arquivo JSON de lote deve conter um array de objetos de produto."
+      );
+    }
+    records = parsed as BatchRecord[];
+  } else if (ext === ".csv") {
+    records = parseCsvContent(rawContent);
+  } else {
     throw new Error(
-      `Não foi possível encontrar o produto/item "${normalizedId}" na API do Mercado Livre.`
+      `Extensão não suportada (${ext}). Use um arquivo .json ou .csv.`
     );
   }
 
-  console.log(`[ML] Buscando termo "${input}" no catálogo do Mercado Livre...`);
+  return records
+    .map((rec): IngestItemOptions | null => {
+      const input = (rec.url || rec.input || rec.name || "").trim();
+      if (!input) return null;
 
-  const catalogSearch = await fetchJson<{
-    results?: Array<{ id: string }>;
-  }>(
-    `https://api.mercadolibre.com/products/search?site_id=MLB&status=active&q=${encodeURIComponent(
-      input
-    )}&limit=1`
-  );
-
-  const firstCatalogId = catalogSearch?.results?.[0]?.id;
-  if (firstCatalogId) {
-    const catalogData = await fetchFromCatalogProduct(firstCatalogId);
-    if (catalogData) return catalogData;
-  }
-
-  console.log("[ML] Nenhum item no catálogo oficial; buscando em anúncios MLB...");
-  const itemSearch = await fetchJson<{
-    results?: Array<{ id: string }>;
-  }>(
-    `https://api.mercadolibre.com/sites/MLB/search?q=${encodeURIComponent(
-      input
-    )}&limit=1`
-  );
-
-  const firstItemId = itemSearch?.results?.[0]?.id;
-  if (firstItemId) {
-    const itemData = await fetchFromItem(firstItemId);
-    if (itemData) return itemData;
-  }
-
-  throw new Error(
-    `Nenhum resultado encontrado no Mercado Livre para "${input}". Se a API estiver limitando requisições anônimas, defina MERCADOLIBRE_ACCESS_TOKEN no .env.local.`
-  );
+      return {
+        input,
+        source: rec.source ? parseSourceMode(rec.source) : defaultSource,
+        categoryOverride: rec.category?.trim() || undefined,
+        affiliateOverride:
+          (rec.affiliate || rec.affiliate_url)?.trim() || undefined,
+        imageOverride: (rec.image || rec.image_url)?.trim() || undefined,
+        slugOverride: rec.slug?.trim() || undefined,
+      };
+    })
+    .filter((item): item is IngestItemOptions => item !== null);
 }
 
-async function main() {
-  const options = parseCliArgs(process.argv.slice(2));
+function mergeAttributes(
+  primary: MercadoLivreRawAttribute[],
+  secondary: MercadoLivreRawAttribute[]
+): MercadoLivreRawAttribute[] {
+  const merged: MercadoLivreRawAttribute[] = [];
+  const seen = new Set<string>();
 
-  const extracted = await fetchMercadoLivreProduct(options.input);
+  for (const attr of [...primary, ...secondary]) {
+    const key = attr.name.trim().toLowerCase();
+    if (!key || !attr.value_name?.trim() || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(attr);
+  }
+
+  return merged;
+}
+
+async function fetchFromGeminiFallback(
+  options: IngestItemOptions,
+  queryOverride?: string
+): Promise<ExtractedProductData> {
+  const query = queryOverride || options.input;
+  console.log(
+    `[Gemini Fallback] Pesquisando ficha técnica real para "${query}"...`
+  );
+
+  const researched = await researchProductWithGemini({
+    query,
+    categoryHint: options.categoryOverride,
+  });
+
+  const affiliateFallback = isHttpUrl(options.input) ? options.input : null;
+
+  return {
+    source: "gemini_fallback",
+    sourceId: slugify(researched.name),
+    name: researched.name,
+    brand: researched.brand,
+    category: normalizeCategorySlug(researched.category),
+    imageUrl: null,
+    affiliateUrl: affiliateFallback,
+    inStock: true,
+    specsRaw: {
+      source: "gemini_fallback",
+      source_id: slugify(researched.name),
+      category_name: researched.category,
+      price: researched.price,
+      currency_id: "BRL",
+      permalink: affiliateFallback,
+      attributes: researched.attributes,
+    },
+  };
+}
+
+async function resolveProductData(
+  options: IngestItemOptions
+): Promise<ExtractedProductData> {
+  if (options.source === "gemini") {
+    return fetchFromGeminiFallback(options);
+  }
+
+  const inputIsUrl = isHttpUrl(options.input);
+
+  if (inputIsUrl) {
+    console.log(`[URL] Extraindo metadados e ficha técnica de ${options.input}...`);
+    try {
+      const urlData = await extractProductFromUrl(options.input);
+      if (urlData) {
+        const attrCount = urlData.specsRaw.attributes?.length ?? 0;
+
+        // Se a página trouxe título/imagem mas poucos dados técnicos, enriquece com Gemini
+        if (options.source === "auto" && attrCount < 5) {
+          console.log(
+            `[URL] Página retornou ${attrCount} atributos. Enriquecendo ficha técnica com Gemini...`
+          );
+          try {
+            const enriched = await researchProductWithGemini({
+              query: urlData.name,
+              categoryHint: options.categoryOverride || urlData.category,
+            });
+            return {
+              ...urlData,
+              brand:
+                urlData.brand && urlData.brand !== "Genérica"
+                  ? urlData.brand
+                  : enriched.brand,
+              category:
+                urlData.category !== "tecnologia"
+                  ? urlData.category
+                  : normalizeCategorySlug(enriched.category),
+              specsRaw: {
+                ...urlData.specsRaw,
+                price: urlData.specsRaw.price ?? enriched.price,
+                attributes: mergeAttributes(
+                  urlData.specsRaw.attributes ?? [],
+                  enriched.attributes
+                ),
+              },
+            };
+          } catch (enrichErr) {
+            console.warn(
+              "[Gemini] Não foi possível enriquecer specs adicionais; seguindo com dados da URL:",
+              enrichErr instanceof Error ? enrichErr.message : String(enrichErr)
+            );
+          }
+        }
+
+        return urlData;
+      }
+
+      console.warn(
+        "[URL] Página não retornou dados estruturados suficientes."
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (options.source === "url") {
+        throw err;
+      }
+      console.warn(
+        `[URL] Não foi possível extrair da página (${message}). Acionando fallback Gemini...`
+      );
+    }
+
+    if (options.source === "url") {
+      throw new Error(
+        `Não foi possível extrair os dados do produto em ${options.input}.`
+      );
+    }
+  } else if (options.source === "url") {
+    throw new Error(
+      `Modo --source url exige uma URL válida (http:// ou https://). Recebido: "${options.input}"`
+    );
+  } else {
+    console.log(
+      "[Ingestão] Entrada por nome detectada — usando Gemini para pesquisar ficha técnica."
+    );
+  }
+
+  return fetchFromGeminiFallback(options);
+}
+
+async function ingestSingleProduct(options: IngestItemOptions): Promise<void> {
+  const extracted = await resolveProductData(options);
+
   const category = options.categoryOverride
-    ? slugify(options.categoryOverride)
+    ? normalizeCategorySlug(options.categoryOverride)
     : extracted.category;
   const slug = options.slugOverride
     ? slugify(options.slugOverride)
     : slugify(extracted.name);
   const affiliateUrl = options.affiliateOverride || extracted.affiliateUrl;
+  const imageUrl = options.imageOverride || extracted.imageUrl;
 
-  console.log(`[ML] Produto encontrado: ${extracted.name} (${extracted.brand})`);
   console.log(
-    `[ML] Atributos coletados: ${extracted.specsRaw.attributes?.length ?? 0} | Categoria: ${category}`
+    `[Ingestão] Fonte: ${extracted.source} | Produto: ${extracted.name} (${extracted.brand})`
+  );
+  console.log(
+    `[Ingestão] Atributos coletados: ${extracted.specsRaw.attributes?.length ?? 0} | Categoria: ${category}`
   );
   console.log("[Gemini] Gerando perfil traduzido para compradores iniciantes...");
 
@@ -362,7 +441,7 @@ async function main() {
         name: extracted.name,
         brand: extracted.brand,
         category,
-        image_url: extracted.imageUrl,
+        image_url: imageUrl,
         affiliate_url: affiliateUrl,
         in_stock: extracted.inStock,
         specs_raw: extracted.specsRaw,
@@ -381,12 +460,79 @@ async function main() {
 
   console.log("--------------------------------------------------");
   console.log("Ingestão concluída com sucesso!");
+  console.log(`Fonte:     ${extracted.source}`);
   console.log(`ID:        ${data.id}`);
   console.log(`Produto:   ${data.name}`);
   console.log(`Categoria: ${data.category}`);
   console.log(`URL:       /produto/${data.slug}`);
+  if (imageUrl) {
+    console.log(`Imagem:    ${imageUrl}`);
+  }
+  if (affiliateUrl) {
+    console.log(`Afiliado:  ${affiliateUrl}`);
+  }
   console.log(`Resumo IA: ${aiProfile.one_liner}`);
   console.log("--------------------------------------------------");
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function main() {
+  const parsed = parseCliArgs(process.argv.slice(2));
+
+  if (parsed.singleItem) {
+    await ingestSingleProduct(parsed.singleItem);
+    return;
+  }
+
+  if (!parsed.filePath) {
+    printUsage();
+    process.exit(1);
+  }
+
+  const items = loadBatchItems(parsed.filePath, parsed.defaultSource);
+  if (items.length === 0) {
+    throw new Error("Nenhum item válido encontrado no arquivo de lote.");
+  }
+
+  console.log(
+    `[Lote] Iniciando ingestão de ${items.length} produto(s) de "${parsed.filePath}"...`
+  );
+
+  let succeeded = 0;
+  const failures: Array<{ input: string; error: string }> = [];
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    console.log(`\n========== [${i + 1}/${items.length}] ${item.input} ==========`);
+    try {
+      await ingestSingleProduct(item);
+      succeeded += 1;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`[Erro no item ${i + 1}] ${message}`);
+      failures.push({ input: item.input, error: message });
+    }
+
+    if (i < items.length - 1 && parsed.delayMs > 0) {
+      await sleep(parsed.delayMs);
+    }
+  }
+
+  console.log("\n==================================================");
+  console.log(
+    `Resumo do lote: ${succeeded} concluído(s) | ${failures.length} falha(s)`
+  );
+  if (failures.length > 0) {
+    console.log("Itens com falha:");
+    for (const fail of failures) {
+      console.log(` - ${fail.input}: ${fail.error}`);
+    }
+    process.exitCode = 1;
+  }
+  console.log("==================================================");
 }
 
 main().catch((err) => {
