@@ -81,7 +81,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   monitores: "Monitores",
   tvs: "Smart TVs",
   "smart-tvs": "Smart TVs",
-  caixas-de-som: "Caixas de Som",
+  "caixas-de-som": "Caixas de Som",
   teclados: "Teclados",
   mouses: "Mouses",
   cameras: "Câmeras",
