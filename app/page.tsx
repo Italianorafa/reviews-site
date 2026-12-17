@@ -7,6 +7,7 @@ import { ProductCard } from "@/components/ProductCard";
 import { SearchBar } from "@/components/SearchBar";
 import {
   getCategoriesWithCount,
+  getCompareOptions,
   getProductsList,
   getRecentComparisons,
 } from "@/lib/supabase/queries";
@@ -56,20 +57,13 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   const { q } = await searchParams;
   const searchTerm = q?.trim() || "";
 
-  const [filteredProducts, allProductsForCompare, categories, recentComparisons] =
+  const [filteredProducts, compareOptions, categories, recentComparisons] =
     await Promise.all([
       getProductsList({ search: searchTerm || undefined, limit: 12 }),
-      getProductsList({ limit: 50 }),
+      getCompareOptions({ limit: 300 }),
       getCategoriesWithCount(),
       getRecentComparisons(6),
     ]);
-
-  const compareOptions = allProductsForCompare.map((p) => ({
-    slug: p.slug,
-    name: p.name,
-    brand: p.brand,
-    category: p.category,
-  }));
 
   return (
     <div className="space-y-12">

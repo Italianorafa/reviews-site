@@ -10,6 +10,41 @@ export interface CategorySummary {
   count: number;
 }
 
+export interface CompareProductOption {
+  slug: string;
+  name: string;
+  brand: string;
+  category: string;
+}
+
+export async function getCompareOptions(options?: {
+  category?: string;
+  limit?: number;
+}): Promise<CompareProductOption[]> {
+  const supabase = getSupabasePublicClient();
+  if (!supabase) return [];
+
+  let query = supabase
+    .from("products")
+    .select("slug, name, brand, category")
+    .order("category", { ascending: true })
+    .order("name", { ascending: true })
+    .limit(options?.limit ?? 300);
+
+  if (options?.category) {
+    query = query.eq("category", options.category);
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    console.error("[Supabase] Erro ao listar opções de comparação:", error.message);
+    return [];
+  }
+
+  return data ?? [];
+}
+
 export async function getProductBySlug(slug: string): Promise<Product | null> {
   const supabase = getSupabasePublicClient();
   if (!supabase) return null;

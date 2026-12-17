@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight } from "lucide-react";
 import { buildComparisonSlug, formatCategoryLabel } from "@/lib/utils";
@@ -27,6 +27,21 @@ export function CompareSelector({
   const [slugA, setSlugA] = useState<string>(defaultSlugA);
   const [slugB, setSlugB] = useState<string>("");
   const [error, setError] = useState<string>("");
+
+  const groupedProducts = useMemo(() => {
+    const groups = new Map<string, CompareOption[]>();
+    for (const item of products) {
+      const cat = item.category || "tecnologia";
+      const list = groups.get(cat) ?? [];
+      list.push(item);
+      groups.set(cat, list);
+    }
+    return Array.from(groups.entries()).sort(([catA], [catB]) =>
+      formatCategoryLabel(catA).localeCompare(formatCategoryLabel(catB), "pt-BR")
+    );
+  }, [products]);
+
+  const useOptGroups = groupedProducts.length > 1;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -103,11 +118,24 @@ export function CompareSelector({
             className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           >
             <option value="">Escolha o primeiro produto...</option>
-            {products.map((p) => (
-              <option key={p.slug} value={p.slug}>
-                {p.name} ({formatCategoryLabel(p.category)})
-              </option>
-            ))}
+            {useOptGroups
+              ? groupedProducts.map(([categorySlug, items]) => (
+                  <optgroup
+                    key={categorySlug}
+                    label={formatCategoryLabel(categorySlug)}
+                  >
+                    {items.map((p) => (
+                      <option key={p.slug} value={p.slug}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : products.map((p) => (
+                  <option key={p.slug} value={p.slug}>
+                    {p.name}
+                  </option>
+                ))}
           </select>
         </div>
 
@@ -132,13 +160,30 @@ export function CompareSelector({
             className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20"
           >
             <option value="">Escolha o segundo produto...</option>
-            {products
-              .filter((p) => p.slug !== slugA)
-              .map((p) => (
-                <option key={p.slug} value={p.slug}>
-                  {p.name} ({formatCategoryLabel(p.category)})
-                </option>
-              ))}
+            {useOptGroups
+              ? groupedProducts.map(([categorySlug, items]) => {
+                  const available = items.filter((p) => p.slug !== slugA);
+                  if (available.length === 0) return null;
+                  return (
+                    <optgroup
+                      key={categorySlug}
+                      label={formatCategoryLabel(categorySlug)}
+                    >
+                      {available.map((p) => (
+                        <option key={p.slug} value={p.slug}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })
+              : products
+                  .filter((p) => p.slug !== slugA)
+                  .map((p) => (
+                    <option key={p.slug} value={p.slug}>
+                      {p.name}
+                    </option>
+                  ))}
           </select>
         </div>
 

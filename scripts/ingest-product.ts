@@ -38,6 +38,7 @@ interface ParsedCliArgs {
   delayMs: number;
   skipExisting: boolean;
   onlyCategory?: string;
+  limit?: number;
 }
 
 interface BatchRecord {
@@ -83,6 +84,7 @@ function printUsage(): void {
       "  --category <slug>           Força a categoria (ex: smartphones, notebooks)",
       "  --only-category <slug>      No modo lote, importa apenas itens desta categoria",
       "  --skip-existing             Pula itens cujo slug já exista no Supabase",
+      "  --limit <n>                 No modo lote, limita a quantidade de novos itens importados por execução",
       "  --affiliate <url>           Define o link de afiliado",
       "  --image <url>               Define manualmente a URL da imagem",
       "  --slug <slug>               Define manualmente o slug do produto",
@@ -102,6 +104,7 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
   let slugOverride: string | undefined;
   let delayMs = 4000;
   let skipExisting = false;
+  let limit: number | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -119,6 +122,12 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
       i += 1;
     } else if (arg === "--skip-existing") {
       skipExisting = true;
+    } else if (arg === "--limit" && argv[i + 1]) {
+      const parsedLimit = Number.parseInt(argv[i + 1], 10);
+      if (Number.isFinite(parsedLimit) && parsedLimit > 0) {
+        limit = parsedLimit;
+      }
+      i += 1;
     } else if (arg === "--affiliate" && argv[i + 1]) {
       affiliateOverride = argv[i + 1];
       i += 1;
@@ -146,6 +155,7 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
       delayMs,
       skipExisting,
       onlyCategory,
+      limit,
     };
   }
 
@@ -575,6 +585,13 @@ async function main() {
   const failures: Array<{ input: string; error: string }> = [];
 
   for (let i = 0; i < items.length; i += 1) {
+    if (parsed.limit && succeeded >= parsed.limit) {
+      console.log(
+        `\n[Lote] Limite de ${parsed.limit} novo(s) produto(s) atingido. Rode novamente com --skip-existing para continuar.`
+      );
+      break;
+    }
+
     const item = items[i];
     console.log(`\n========== [${i + 1}/${items.length}] ${item.input} ==========`);
     try {
@@ -590,7 +607,11 @@ async function main() {
       failures.push({ input: item.input, error: message });
     }
 
-    if (i < items.length - 1 && parsed.delayMs > 0) {
+    if (
+      i < items.length - 1 &&
+      parsed.delayMs > 0 &&
+      (!parsed.limit || succeeded < parsed.limit)
+    ) {
       await sleep(parsed.delayMs);
     }
   }

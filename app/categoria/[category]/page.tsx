@@ -5,7 +5,7 @@ import { AdSlot } from "@/components/AdSlot";
 import { CompareSelector } from "@/components/CompareSelector";
 import { ProductCard } from "@/components/ProductCard";
 import { SearchBar } from "@/components/SearchBar";
-import { getProductsList } from "@/lib/supabase/queries";
+import { getCompareOptions, getProductsList } from "@/lib/supabase/queries";
 import {
   SITE_NAME,
   buildCanonicalUrl,
@@ -45,24 +45,17 @@ export default async function CategoryPage({
   const categoryLabel = formatCategoryLabel(normalizedCategory);
   const searchTerm = q?.trim() || "";
 
-  const [filteredProducts, categoryProducts] = await Promise.all([
+  const [filteredProducts, compareOptions] = await Promise.all([
     getProductsList({
       category: normalizedCategory,
       search: searchTerm || undefined,
-      limit: 40,
+      limit: 60,
     }),
-    getProductsList({
+    getCompareOptions({
       category: normalizedCategory,
-      limit: 40,
+      limit: 100,
     }),
   ]);
-
-  const compareOptions = categoryProducts.map((p) => ({
-    slug: p.slug,
-    name: p.name,
-    brand: p.brand,
-    category: p.category,
-  }));
 
   return (
     <div className="space-y-8">
