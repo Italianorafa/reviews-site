@@ -42,9 +42,73 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * Orquestrador multi-provedor 100% gratuito com fallback em cadeia:
- * NVIDIA Build -> OpenRouter (:free) -> Groq -> SambaNova Cloud
- * (ordem configurável via AI_PROVIDER_ORDER).
+ * Dispara todos os provedores prontos em paralelo e retorna assim que o primeiro
+ * responder com JSON válido, cancelando imediatamente a requisição do(s) outro(s).
+ */
+function raceProviders<T>(
+  providers: OpenAiCompatProviderId[],
+  options: {
+    taskLabel: string;
+    prompt: string;
+    jsonSchema: JsonSchemaDefinition;
+    temperature?: number;
+    maxTokens?: number;
+  }
+): Promise<T> {
+  const raceController = new AbortController();
+  const startedAt = Date.now();
+
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let remaining = providers.length;
+    const errors: string[] = [];
+
+    for (const providerId of providers) {
+      generateStructuredWithOpenAiCompatProvider<T>(providerId, {
+        prompt: options.prompt,
+        schema: options.jsonSchema,
+        temperature: options.temperature ?? 0.35,
+        maxTokens: options.maxTokens,
+        signal: raceController.signal,
+      })
+        .then((result) => {
+          if (settled) return;
+          settled = true;
+          // Cancela imediatamente o(s) outro(s) provedor(es) ainda em processamento
+          raceController.abort("WINNER_FOUND");
+          const label = getOpenAiCompatProviderLabel(providerId);
+          const model = getOpenAiCompatProviderModel(providerId);
+          if (providers.length > 1) {
+            console.log(
+              `[AI Race] Vencedor: ${label} (${model}) em ${
+                Date.now() - startedAt
+              }ms — demais requisições canceladas.`
+            );
+          }
+          resolve(result);
+        })
+        .catch((err) => {
+          remaining -= 1;
+          if (settled || raceController.signal.aborted) {
+            return;
+          }
+          const errMsg = err instanceof Error ? err.message : String(err);
+          const label = getOpenAiCompatProviderLabel(providerId);
+          errors.push(`${label}: ${errMsg}`);
+          console.warn(
+            `[AI Race] ${label} falhou em ${options.taskLabel}: ${errMsg}`
+          );
+          if (remaining === 0) {
+            reject(new Error(errors.join(" | ")));
+          }
+        });
+    }
+  });
+}
+
+/**
+ * Orquestrador paralelo NVIDIA + Groq:
+ * Dispara ambos em paralelo; quem responder primeiro vence e cancela o outro.
  */
 async function generateStructuredJsonWithFallback<T>(options: {
   taskLabel: string;
@@ -63,7 +127,7 @@ async function generateStructuredJsonWithFallback<T>(options: {
     );
   }
 
-  const errors: string[] = [];
+  let lastError = "Nenhum provedor respondeu.";
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     let queue = configuredProviders.filter((id) => !isProviderInCooldown(id));
@@ -90,28 +154,15 @@ async function generateStructuredJsonWithFallback<T>(options: {
       queue = retryableProviders;
     }
 
-    for (const providerId of queue) {
-      try {
-        return await generateStructuredWithOpenAiCompatProvider<T>(providerId, {
-          prompt: options.prompt,
-          schema: options.jsonSchema,
-          temperature: options.temperature ?? 0.35,
-          maxTokens: options.maxTokens,
-        });
-      } catch (err) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        const label = getOpenAiCompatProviderLabel(providerId);
-        const model = getOpenAiCompatProviderModel(providerId);
-        errors.push(`${label}: ${errMsg}`);
-        console.warn(
-          `[AI] ${label} (${model}) falhou em ${options.taskLabel}: ${errMsg}. Tentando próximo provedor...`
-        );
-      }
+    try {
+      return await raceProviders<T>(queue, options);
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
     }
   }
 
   throw new Error(
-    `Todos os provedores de IA falharam em ${options.taskLabel}: ${errors.join(" | ")}`
+    `Todos os provedores de IA falharam em ${options.taskLabel}: ${lastError}`
   );
 }
 

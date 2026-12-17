@@ -316,11 +316,43 @@ async function discoverActiveModels(
   }
 }
 
+function createLinkedAbortController(
+  timeoutMs: number,
+  externalSignal?: AbortSignal
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+      return { signal: controller.signal, cleanup: () => {} };
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`Timeout após ${timeoutMs / 1000}s`));
+  }, timeoutMs);
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+    },
+  };
+}
+
 /**
  * Executa geração estruturada em JSON na NVIDIA Build ou na Groq, com:
  * - Pool multi-modelo + descoberta automática de todos os modelos ativos
- * - Cooldown INDIVIDUAL por modelo no rate limit (429): se um modelo da Groq
- *   atingir o limite, pula imediatamente para os outros modelos da Groq com cota livre!
+ * - Cooldown INDIVIDUAL por modelo no rate limit (429)
+ * - Suporte a `AbortSignal` externo para cancelar imediatamente o fetch quando
+ *   outro provedor vencer a corrida em paralelo.
  */
 export async function generateStructuredWithOpenAiCompatProvider<T>(
   id: OpenAiCompatProviderId,
@@ -329,6 +361,7 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
     schema: JsonSchemaDefinition;
     temperature?: number;
     maxTokens?: number;
+    signal?: AbortSignal;
   }
 ): Promise<T> {
   const spec = PROVIDER_SPECS[id];
@@ -359,6 +392,10 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
   };
 
   const tryModel = async (model: string): Promise<T | null> => {
+    if (options.signal?.aborted) {
+      throw new Error("CANCELLED_BY_RACE");
+    }
+
     const key = modelKey(id, model);
     if (tried.has(model) || unavailableModels.has(key)) return null;
 
@@ -391,29 +428,59 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
         requestBody.response_format = { type: "json_object" };
       }
 
-      const response = await fetch(spec.chatUrl, {
-        method: "POST",
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        headers,
-        body: JSON.stringify(requestBody),
-      });
+      const linked = createLinkedAbortController(
+        REQUEST_TIMEOUT_MS,
+        options.signal
+      );
 
-      const rawText = await response.text().catch(() => "");
-      let payload: OpenAiCompatChatResponse = {};
-      if (rawText) {
-        try {
-          payload = JSON.parse(rawText) as OpenAiCompatChatResponse;
-        } catch {
-          payload = {};
+      try {
+        const response = await fetch(spec.chatUrl, {
+          method: "POST",
+          signal: linked.signal,
+          headers,
+          body: JSON.stringify(requestBody),
+        });
+
+        const rawText = await response.text().catch(() => "");
+        let payload: OpenAiCompatChatResponse = {};
+        if (rawText) {
+          try {
+            payload = JSON.parse(rawText) as OpenAiCompatChatResponse;
+          } catch {
+            payload = {};
+          }
         }
-      }
 
-      return { response, payload, rawText };
+        return { response, payload, rawText };
+      } catch (err) {
+        if (options.signal?.aborted) {
+          throw new Error("CANCELLED_BY_RACE");
+        }
+        throw err;
+      } finally {
+        linked.cleanup();
+      }
     };
 
-    let { response, payload, rawText } = await tryFetch(
-      spec.sendJsonResponseFormat
-    );
+    let fetchResult: {
+      response: Response;
+      payload: OpenAiCompatChatResponse;
+      rawText: string;
+    };
+
+    try {
+      fetchResult = await tryFetch(spec.sendJsonResponseFormat);
+    } catch (err) {
+      if (options.signal?.aborted) {
+        throw new Error("CANCELLED_BY_RACE");
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      lastError = `${spec.label} (${model}): ${msg}`;
+      console.warn(`[${spec.label}] Falha em "${model}" (${msg}). Tentando próximo modelo...`);
+      return null;
+    }
+
+    let { response, payload, rawText } = fetchResult;
 
     if (
       !response.ok &&
@@ -423,7 +490,20 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
         payload.error?.message || payload.message || rawText
       )
     ) {
-      ({ response, payload, rawText } = await tryFetch(false));
+      try {
+        ({ response, payload, rawText } = await tryFetch(false));
+      } catch (err) {
+        if (options.signal?.aborted) {
+          throw new Error("CANCELLED_BY_RACE");
+        }
+        const msg = err instanceof Error ? err.message : String(err);
+        lastError = `${spec.label} (${model}): ${msg}`;
+        return null;
+      }
+    }
+
+    if (options.signal?.aborted) {
+      throw new Error("CANCELLED_BY_RACE");
     }
 
     if (!response.ok) {
@@ -498,8 +578,15 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
   };
 
   for (const model of baseCandidates) {
+    if (options.signal?.aborted) {
+      throw new Error("CANCELLED_BY_RACE");
+    }
     const result = await tryModel(model);
     if (result !== null) return result;
+  }
+
+  if (options.signal?.aborted) {
+    throw new Error("CANCELLED_BY_RACE");
   }
 
   // Descobre TODOS os outros modelos ativos na conta e testa os que ainda não estão em cooldown
@@ -509,6 +596,9 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
   );
 
   for (const model of untriedDiscovered.slice(0, 12)) {
+    if (options.signal?.aborted) {
+      throw new Error("CANCELLED_BY_RACE");
+    }
     const result = await tryModel(model);
     if (result !== null) return result;
   }
