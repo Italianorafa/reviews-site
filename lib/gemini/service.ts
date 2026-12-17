@@ -22,10 +22,10 @@ type AiProviderId = "gemini" | OpenAiCompatProviderId;
 
 const DEFAULT_GEMINI_MODEL = "gemini-pro-latest";
 const DEFAULT_PROVIDER_ORDER: AiProviderId[] = [
-  "mistral",
   "openrouter",
   "groq",
   "gemini",
+  "mistral",
 ];
 const GEMINI_TIMEOUT_MS = 15000;
 const GEMINI_COOLDOWN_MS = 10 * 60 * 1000;
@@ -180,10 +180,16 @@ async function generateStructuredJsonWithFallback<T>(options: {
 
     let queue = readyProviders;
 
-    // Se todos os provedores estiverem em cooldown temporário, espera o menor cooldown (até 25s)
+    // Se todos os provedores estiverem em cooldown temporário, espera o menor cooldown curto (até 25s)
     if (queue.length === 0) {
+      const retryableProviders = configuredProviders.filter(
+        (id) => getAnyProviderCooldownMs(id) <= 120000
+      );
+      if (retryableProviders.length === 0) {
+        break;
+      }
       const waitMs = Math.min(
-        ...configuredProviders.map((id) => getAnyProviderCooldownMs(id))
+        ...retryableProviders.map((id) => getAnyProviderCooldownMs(id))
       );
       if (attempt === 1 && waitMs > 0 && waitMs <= 25000) {
         console.warn(
@@ -192,9 +198,9 @@ async function generateStructuredJsonWithFallback<T>(options: {
           )}s para nova tentativa...`
         );
         await sleep(waitMs);
-        queue = configuredProviders;
+        queue = retryableProviders;
       } else {
-        queue = configuredProviders;
+        queue = retryableProviders;
       }
     }
 

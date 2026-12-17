@@ -194,14 +194,19 @@ function isRateLimitError(
   );
 }
 
-function isAuthError(status: number, message?: string): boolean {
+function isAuthOrBillingError(status: number, message?: string): boolean {
   const text = (message ?? "").toLowerCase();
   return (
     status === 401 ||
+    status === 402 ||
     status === 403 ||
     text.includes("invalid api key") ||
     text.includes("unauthorized") ||
-    text.includes("authentication")
+    text.includes("authentication") ||
+    text.includes("payment required") ||
+    text.includes("insufficient") ||
+    text.includes("billing") ||
+    text.includes("credits")
   );
 }
 
@@ -364,8 +369,9 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
         payload.error?.message || `HTTP ${response.status} em ${spec.label}`;
       lastError = `${spec.label} (${model}): ${errMsg}`;
 
-      if (isAuthError(response.status, errMsg)) {
-        providerCooldownUntil.set(id, Date.now() + 10 * 60 * 1000);
+      if (isAuthOrBillingError(response.status, errMsg)) {
+        // 401/402/403 (chave inválida ou exige plano pago): desativa o provedor por 30 min
+        providerCooldownUntil.set(id, Date.now() + 30 * 60 * 1000);
         throw new Error(lastError);
       }
 
