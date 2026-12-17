@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, FolderOpen, Scale, Sparkles } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Scale,
+  Sparkles,
+  Zap,
+} from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
+import { CategoryIcon, getCategoryTheme } from "@/components/CategoryIcon";
 import { CompareSelector } from "@/components/CompareSelector";
 import { ProductCard } from "@/components/ProductCard";
 import { SearchBar } from "@/components/SearchBar";
@@ -18,6 +25,14 @@ import {
 } from "@/lib/utils";
 
 export const revalidate = 3600;
+
+const QUICK_SEARCH_TERMS = [
+  "Galaxy A55",
+  "MacBook Air",
+  "JBL Flip 6",
+  "PlayStation 5",
+  "LG UltraGear",
+];
 
 interface HomePageProps {
   searchParams: Promise<{ q?: string }>;
@@ -66,42 +81,95 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     ]);
 
   return (
-    <div className="space-y-12">
-      {/* Hero + Busca */}
-      <section className="rounded-3xl border border-slate-200 bg-white px-6 py-10 shadow-sm sm:px-10 sm:py-14">
-        <div className="mx-auto max-w-3xl text-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+    <div className="space-y-14">
+      {/* Hero Editorial */}
+      <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-slate-900 via-brand-900 to-indigo-950 px-6 py-12 text-white shadow-xl sm:px-12 sm:py-16">
+        <div className="bg-grid-pattern pointer-events-none absolute inset-0 opacity-30" />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-brand-500/30 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-sky-500/20 blur-3xl"
+        />
+
+        <div className="relative z-10 mx-auto max-w-3xl text-center">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-semibold text-brand-100 backdrop-blur">
+            <Sparkles className="h-3.5 w-3.5 text-brand-300" aria-hidden="true" />
             <span>Tecnologia traduzida para a vida real</span>
           </span>
 
-          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+          <h1 className="mt-5 text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-5xl">
             Entenda qual produto comprar em menos de 2 minutos
           </h1>
 
-          <p className="mt-3 text-base leading-relaxed text-slate-600 sm:text-lg">
+          <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
             Sem siglas confusas e sem notas inventadas. Traduzimos fichas
             técnicas para português claro para você decidir com segurança.
           </p>
 
-          <div className="mt-7">
+          <div className="mt-8">
             <SearchBar defaultValue={searchTerm} />
           </div>
 
           {searchTerm ? (
-            <div className="mt-3 flex items-center justify-center gap-3 text-sm text-slate-600">
+            <div className="mt-4 flex items-center justify-center gap-3 text-sm text-slate-200">
               <span>
                 Mostrando resultados para{" "}
-                <strong className="text-slate-900">&ldquo;{searchTerm}&rdquo;</strong>
+                <strong className="text-white">
+                  &ldquo;{searchTerm}&rdquo;
+                </strong>
               </span>
               <Link
                 href="/"
-                className="font-semibold text-brand-600 hover:underline"
+                className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-semibold text-white hover:bg-white/25"
               >
                 Limpar busca
               </Link>
             </div>
-          ) : null}
+          ) : (
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
+              <span className="text-slate-400">Em alta:</span>
+              {QUICK_SEARCH_TERMS.map((term) => (
+                <Link
+                  key={term}
+                  href={`/?q=${encodeURIComponent(term)}`}
+                  className="rounded-full border border-white/15 bg-white/10 px-3 py-1 font-medium text-slate-200 transition-colors hover:border-white/30 hover:bg-white/20 hover:text-white"
+                >
+                  {term}
+                </Link>
+              ))}
+            </div>
+          )}
+
+          {/* Métricas do catálogo */}
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-white/10 pt-6 text-xs font-medium text-slate-300 sm:text-sm">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2
+                className="h-4 w-4 text-emerald-400"
+                aria-hidden="true"
+              />
+              <span>
+                <strong className="text-white">{compareOptions.length}</strong>{" "}
+                produtos analisados
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2
+                className="h-4 w-4 text-emerald-400"
+                aria-hidden="true"
+              />
+              <span>
+                <strong className="text-white">{categories.length}</strong>{" "}
+                categorias completas
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Zap className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <span>Comparações instantâneas por perfil</span>
+            </span>
+          </div>
         </div>
       </section>
 
@@ -112,43 +180,54 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
       {/* Categorias */}
       <section aria-labelledby="categorias-heading">
-        <div className="mb-5 flex items-center justify-between">
-          <h2
-            id="categorias-heading"
-            className="text-xl font-bold text-slate-900 sm:text-2xl"
-          >
-            Navegar por categoria
-          </h2>
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2
+              id="categorias-heading"
+              className="text-2xl font-extrabold text-slate-900"
+            >
+              Navegar por categoria
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              Escolha o tipo de produto para filtrar reviews e comparar rivais
+              diretos.
+            </p>
+          </div>
         </div>
 
         {categories.length > 0 ? (
-          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-            {categories.map((cat) => (
-              <Link
-                key={cat.slug}
-                href={`/categoria/${cat.slug}`}
-                className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm transition-all hover:border-brand-300 hover:shadow"
-              >
-                <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-600">
-                    <FolderOpen className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <p className="font-semibold text-slate-900">
-                      {formatCategoryLabel(cat.slug)}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {cat.count}{" "}
-                      {cat.count === 1 ? "produto" : "produtos"}
-                    </p>
+          <div className="grid gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            {categories.map((cat) => {
+              const theme = getCategoryTheme(cat.slug);
+              return (
+                <Link
+                  key={cat.slug}
+                  href={`/categoria/${cat.slug}`}
+                  className="group flex items-center justify-between rounded-2xl border border-slate-200/90 bg-white px-4 py-4 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-card-hover"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <span
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${theme.iconBg} ${theme.iconColor} transition-transform group-hover:scale-105`}
+                    >
+                      <CategoryIcon category={cat.slug} className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="font-bold text-slate-900 transition-colors group-hover:text-brand-600">
+                        {formatCategoryLabel(cat.slug)}
+                      </p>
+                      <p className="text-xs font-medium text-slate-500">
+                        {cat.count}{" "}
+                        {cat.count === 1 ? "produto" : "produtos"}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <ArrowRight
-                  className="h-4 w-4 text-slate-400"
-                  aria-hidden="true"
-                />
-              </Link>
-            ))}
+                  <ArrowRight
+                    className="h-4 w-4 text-slate-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600"
+                    aria-hidden="true"
+                  />
+                </Link>
+              );
+            })}
           </div>
         ) : (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
@@ -160,15 +239,22 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
       {/* Lista de Produtos */}
       <section aria-labelledby="produtos-heading">
-        <div className="mb-5 flex items-center justify-between">
-          <h2
-            id="produtos-heading"
-            className="text-xl font-bold text-slate-900 sm:text-2xl"
-          >
-            {searchTerm
-              ? `Produtos encontrados (${filteredProducts.length})`
-              : "Análises recentes"}
-          </h2>
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <h2
+              id="produtos-heading"
+              className="text-2xl font-extrabold text-slate-900"
+            >
+              {searchTerm
+                ? `Produtos encontrados (${filteredProducts.length})`
+                : "Análises recentes"}
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {searchTerm
+                ? `Exibindo resultados compatíveis com "${searchTerm}".`
+                : "Fichas técnicas traduzidas para o que realmente importa no dia a dia."}
+            </p>
+          </div>
         </div>
 
         {filteredProducts.length > 0 ? (
@@ -178,8 +264,8 @@ export default async function HomePage({ searchParams }: HomePageProps) {
             ))}
           </div>
         ) : (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center">
-            <p className="text-base font-semibold text-slate-900">
+          <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-card">
+            <p className="text-base font-bold text-slate-900">
               {searchTerm
                 ? "Nenhum produto encontrado para essa busca."
                 : "Nenhum produto cadastrado ainda."}
@@ -188,19 +274,29 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               {searchTerm ? (
                 <>
                   Tente outro termo ou{" "}
-                  <Link href="/" className="font-semibold text-brand-600">
+                  <Link
+                    href="/"
+                    className="font-semibold text-brand-600 hover:underline"
+                  >
                     veja todos os produtos
                   </Link>
                   .
                 </>
               ) : (
                 <>
-                  Configure o <code className="rounded bg-slate-100 px-1.5 py-0.5">.env.local</code>, rode{" "}
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5">supabase/schema.sql</code> e execute{" "}
+                  Configure o{" "}
                   <code className="rounded bg-slate-100 px-1.5 py-0.5">
-                    npm run ingest -- &quot;Samsung Galaxy A55&quot;
+                    .env.local
+                  </code>
+                  , rode{" "}
+                  <code className="rounded bg-slate-100 px-1.5 py-0.5">
+                    supabase/schema.sql
                   </code>{" "}
-                  para adicionar seu primeiro review.
+                  e execute{" "}
+                  <code className="rounded bg-slate-100 px-1.5 py-0.5">
+                    npm run ingest:batch -- data/catalog-br.json
+                  </code>{" "}
+                  para adicionar seus primeiros reviews.
                 </>
               )}
             </p>
@@ -211,14 +307,21 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       {/* Comparações Recentes */}
       {recentComparisons.length > 0 ? (
         <section aria-labelledby="comparacoes-recentes-heading">
-          <div className="mb-5 flex items-center gap-2">
-            <Scale className="h-5 w-5 text-brand-600" aria-hidden="true" />
-            <h2
-              id="comparacoes-recentes-heading"
-              className="text-xl font-bold text-slate-900 sm:text-2xl"
-            >
-              Comparações prontas para decidir
-            </h2>
+          <div className="mb-6 flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-100 text-brand-600">
+              <Scale className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2
+                id="comparacoes-recentes-heading"
+                className="text-2xl font-extrabold text-slate-900"
+              >
+                Comparações prontas para decidir
+              </h2>
+              <p className="text-sm text-slate-500">
+                Duelos diretos já montados por perfil de uso.
+              </p>
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -226,23 +329,25 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               <Link
                 key={comp.id}
                 href={`/comparar/${comp.slug}`}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all hover:border-brand-300 hover:shadow-md"
+                className="group flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-card-hover"
               >
                 <div>
-                  <span className="inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                    Comparativo
+                  <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-bold text-brand-700">
+                    {formatCategoryLabel(comp.product_a.category)}
                   </span>
                   <h3 className="mt-3 text-base font-bold leading-snug text-slate-900">
                     {comp.product_a.name}{" "}
-                    <span className="text-brand-600">vs</span>{" "}
+                    <span className="mx-1 inline-block rounded-md bg-brand-600 px-1.5 py-0.5 text-[11px] font-extrabold uppercase text-white">
+                      vs
+                    </span>{" "}
                     {comp.product_b.name}
                   </h3>
-                  <p className="mt-2 line-clamp-3 text-sm text-slate-600">
+                  <p className="mt-2.5 line-clamp-3 text-sm leading-relaxed text-slate-600">
                     {comp.ai_verdict?.quick_decision}
                   </p>
                 </div>
 
-                <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-brand-600">
+                <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-brand-600 transition-transform group-hover:translate-x-0.5">
                   Ver veredito por perfil
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </span>

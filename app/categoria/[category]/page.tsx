@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
+import { CategoryIcon, getCategoryTheme } from "@/components/CategoryIcon";
 import { CompareSelector } from "@/components/CompareSelector";
 import { ProductCard } from "@/components/ProductCard";
 import { SearchBar } from "@/components/SearchBar";
@@ -43,6 +44,7 @@ export default async function CategoryPage({
   const [{ category }, { q }] = await Promise.all([params, searchParams]);
   const normalizedCategory = slugify(decodeURIComponent(category));
   const categoryLabel = formatCategoryLabel(normalizedCategory);
+  const theme = getCategoryTheme(normalizedCategory);
   const searchTerm = q?.trim() || "";
 
   const [filteredProducts, compareOptions] = await Promise.all([
@@ -58,36 +60,57 @@ export default async function CategoryPage({
   ]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-9">
       {/* Breadcrumb */}
       <nav
         aria-label="Breadcrumb"
         className="flex items-center gap-1.5 text-sm text-slate-500"
       >
-        <Link href="/" className="hover:text-brand-600">
+        <Link href="/" className="transition-colors hover:text-brand-600">
           Início
         </Link>
         <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        <span className="font-medium text-slate-900">{categoryLabel}</span>
+        <span className="font-semibold text-slate-900">{categoryLabel}</span>
       </nav>
 
-      {/* Cabeçalho da categoria */}
-      <header className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-          {categoryLabel}
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base">
-          Análises em linguagem simples e comparações diretas de{" "}
-          {categoryLabel.toLowerCase()} para ajudar você a comprar sem
-          arrependimento.
-        </p>
+      {/* Cabeçalho temático da categoria */}
+      <header
+        className={`relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br ${theme.gradient} p-6 shadow-card sm:p-9`}
+      >
+        <div className="bg-grid-pattern pointer-events-none absolute inset-0 opacity-40" />
+        <div className="relative z-10">
+          <div className="flex flex-wrap items-center gap-3">
+            <span
+              className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ${theme.ringColor} ${theme.iconColor}`}
+            >
+              <CategoryIcon category={normalizedCategory} className="h-6 w-6" />
+            </span>
+            <div>
+              <span className="inline-block rounded-full bg-white/85 px-2.5 py-0.5 text-xs font-bold text-slate-700 shadow-sm">
+                {compareOptions.length}{" "}
+                {compareOptions.length === 1
+                  ? "modelo analisado"
+                  : "modelos analisados"}
+              </span>
+              <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+                {categoryLabel}
+              </h1>
+            </div>
+          </div>
 
-        <div className="mt-5 max-w-xl">
-          <SearchBar
-            action={`/categoria/${normalizedCategory}`}
-            defaultValue={searchTerm}
-            placeholder={`Filtrar ${categoryLabel.toLowerCase()} por nome ou marca...`}
-          />
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-700 sm:text-base">
+            Análises em linguagem simples e comparações diretas de{" "}
+            {categoryLabel.toLowerCase()} para ajudar você a comprar sem
+            arrependimento.
+          </p>
+
+          <div className="mt-6 max-w-xl">
+            <SearchBar
+              action={`/categoria/${normalizedCategory}`}
+              defaultValue={searchTerm}
+              placeholder={`Filtrar ${categoryLabel.toLowerCase()} por nome ou marca...`}
+            />
+          </div>
         </div>
       </header>
 
@@ -111,14 +134,17 @@ export default async function CategoryPage({
           </div>
         </section>
       ) : (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
-          <p className="text-base font-semibold text-slate-900">
+        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-card">
+          <p className="text-base font-bold text-slate-900">
             Nenhum produto encontrado em {categoryLabel}
             {searchTerm ? ` para "${searchTerm}"` : ""}.
           </p>
           <p className="mt-2 text-sm text-slate-600">
-            <Link href="/" className="font-semibold text-brand-600 hover:underline">
-              Voltar para todos os produtos
+            <Link
+              href={`/categoria/${normalizedCategory}`}
+              className="font-semibold text-brand-600 hover:underline"
+            >
+              Ver todos os modelos de {categoryLabel}
             </Link>
           </p>
         </div>
