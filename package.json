@@ -13,6 +13,7 @@
     "images:sync": "tsx scripts/sync-images.ts",
     "db:audit": "tsx scripts/audit-and-fix-products.ts",
     "db:fix": "tsx scripts/audit-and-fix-products.ts --fix",
+    "ai:test": "tsx scripts/test-ai-providers.ts",
     "comparisons:pregenerate": "tsx scripts/pregenerate-comparisons.ts"
   },
   "dependencies": {
