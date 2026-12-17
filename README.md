@@ -7,7 +7,7 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
 - **Next.js 15 (App Router)** + TypeScript
 - **Tailwind CSS** (mobile-first, focado em leitura)
 - **Supabase (PostgreSQL + JSONB)**
-- **IA Principal + Fallback:** Google Gemini API (`gemini-pro-latest`, `@google/genai`) com Structured Outputs e Google Search Grounding + fallback gratuito via **Groq (`openai/gpt-oss-120b`, com descoberta automática de modelos ativos)**
+- **IA Multi-Provedor com Fallback em Cadeia:** **Mistral (`mistral-small-latest`)**, **OpenRouter (`openrouter/free`)**, **Groq (`openai/gpt-oss-120b`)** e **Google Gemini (`gemini-pro-latest`)** com timeout, circuit breaker e rotação automática no rate limit (`429`)
 - **Script CLI de Ingestão** por **URL de produto** (JSON-LD / OpenGraph / tabelas técnicas), **lote JSON/CSV** e **fallback automático via Gemini**
 
 ## Configuração Rápida
