@@ -95,7 +95,7 @@ const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
   },
 };
 
-const REQUEST_TIMEOUT_MS = 22000;
+const REQUEST_TIMEOUT_MS = 35000;
 
 const resolvedModelByProvider = new Map<OpenAiCompatProviderId, string>();
 const discoveredModelsByProvider = new Map<OpenAiCompatProviderId, string[]>();
@@ -339,30 +339,46 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
     if (tried.has(model)) return null;
     tried.add(model);
 
-    const requestBody: Record<string, unknown> = {
-      model,
-      temperature,
-      max_tokens: maxTokens,
-      messages: [
-        { role: "system", content: systemMessage },
-        { role: "user", content: options.prompt },
-      ],
+    const tryFetch = async (withJsonFormat: boolean) => {
+      const requestBody: Record<string, unknown> = {
+        model,
+        temperature,
+        max_tokens: maxTokens,
+        messages: [
+          { role: "system", content: systemMessage },
+          { role: "user", content: options.prompt },
+        ],
+      };
+
+      if (withJsonFormat) {
+        requestBody.response_format = { type: "json_object" };
+      }
+
+      const response = await fetch(spec.chatUrl, {
+        method: "POST",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        headers,
+        body: JSON.stringify(requestBody),
+      });
+
+      const payload = (await response
+        .json()
+        .catch(() => ({}))) as OpenAiCompatChatResponse;
+
+      return { response, payload };
     };
 
-    if (spec.sendJsonResponseFormat) {
-      requestBody.response_format = { type: "json_object" };
+    let { response, payload } = await tryFetch(spec.sendJsonResponseFormat);
+
+    // Alguns modelos gratuitos não aceitam response_format: json_object (HTTP 400); tenta sem
+    if (
+      !response.ok &&
+      response.status === 400 &&
+      spec.sendJsonResponseFormat &&
+      /response_format|json_object|json mode/i.test(payload.error?.message || "")
+    ) {
+      ({ response, payload } = await tryFetch(false));
     }
-
-    const response = await fetch(spec.chatUrl, {
-      method: "POST",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      headers,
-      body: JSON.stringify(requestBody),
-    });
-
-    const payload = (await response
-      .json()
-      .catch(() => ({}))) as OpenAiCompatChatResponse;
 
     if (!response.ok) {
       const errMsg =
@@ -399,7 +415,9 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
         return null;
       }
 
-      throw new Error(lastError);
+      // Erros específicos do modelo (ex.: 400/502/503) tentam o próximo modelo antes de desistir
+      console.warn(`[${spec.label}] Erro em "${model}" (${errMsg}). Tentando próximo...`);
+      return null;
     }
 
     const content = payload.choices?.[0]?.message?.content;
@@ -408,8 +426,16 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
       return null;
     }
 
-    resolvedModelByProvider.set(id, model);
-    return parseJsonResponse<T>(content, spec.label, model);
+    try {
+      const parsed = parseJsonResponse<T>(content, spec.label, model);
+      resolvedModelByProvider.set(id, model);
+      return parsed;
+    } catch (parseErr) {
+      lastError =
+        parseErr instanceof Error ? parseErr.message : String(parseErr);
+      console.warn(`[${spec.label}] ${lastError} Tentando próximo modelo...`);
+      return null;
+    }
   };
 
   for (const model of candidates) {
@@ -417,9 +443,10 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
     if (result !== null) return result;
   }
 
-  // Descobre modelos ativos (apenas :free no caso da OpenRouter)
+  // Filtra modelos já tentados ANTES de fatiar para realmente experimentar novos modelos livres
   const discovered = await discoverActiveModels(spec, apiKey);
-  for (const model of discovered.slice(0, 3)) {
+  const untriedDiscovered = discovered.filter((model) => !tried.has(model));
+  for (const model of untriedDiscovered.slice(0, 8)) {
     const result = await tryModel(model);
     if (result !== null) return result;
   }

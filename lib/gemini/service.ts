@@ -21,13 +21,14 @@ import type {
 type AiProviderId = "gemini" | OpenAiCompatProviderId;
 
 const DEFAULT_GEMINI_MODEL = "gemini-pro-latest";
+const GEMINI_FALLBACK_MODELS = ["gemini-flash-latest", "gemini-2.5-flash"];
 const DEFAULT_PROVIDER_ORDER: AiProviderId[] = [
   "openrouter",
   "groq",
   "gemini",
   "mistral",
 ];
-const GEMINI_TIMEOUT_MS = 15000;
+const GEMINI_TIMEOUT_MS = 45000;
 const GEMINI_COOLDOWN_MS = 10 * 60 * 1000;
 
 let geminiCooldownUntil = 0;
@@ -89,12 +90,7 @@ function shouldTripGeminiCooldown(errMsg: string): boolean {
     lower.includes("unauthorized") ||
     lower.includes("permission") ||
     lower.includes("401") ||
-    lower.includes("403") ||
-    lower.includes("404") ||
-    lower.includes("not found") ||
-    lower.includes("quota") ||
-    lower.includes("429") ||
-    lower.includes("timeout")
+    lower.includes("403")
   );
 }
 
@@ -131,6 +127,10 @@ function getGeminiClient(): GoogleGenAI {
     throw new Error(
       "Variável GEMINI_API_KEY não configurada. Adicione sua chave da API do Google Gemini no .env.local."
     );
+  }
+  // Chaves no formato AQ.* são Vertex AI Express keys
+  if (apiKey.startsWith("AQ.")) {
+    return new GoogleGenAI({ vertexai: true, apiKey });
   }
   return new GoogleGenAI({ apiKey });
 }
@@ -206,42 +206,49 @@ async function generateStructuredJsonWithFallback<T>(options: {
 
     for (const providerId of queue) {
       if (providerId === "gemini") {
-        const model = getGeminiModel();
-        try {
-          const ai = getGeminiClient();
-          const response = await withTimeout(
-            ai.models.generateContent({
-              model,
-              contents: options.prompt,
-              config: {
-                responseMimeType: "application/json",
-                responseSchema: options.geminiSchema,
-                temperature: options.temperature ?? 0.35,
-              },
-            }),
-            GEMINI_TIMEOUT_MS,
-            `Gemini (${model})`
-          );
+        const geminiModels = Array.from(
+          new Set([getGeminiModel(), ...GEMINI_FALLBACK_MODELS])
+        );
+        const ai = getGeminiClient();
+        let lastGeminiErr = "Gemini falhou";
 
-          if (!response.text) {
-            throw new Error(
-              `Gemini (${model}) retornou resposta vazia para ${options.taskLabel}.`
+        for (const model of geminiModels) {
+          try {
+            const response = await withTimeout(
+              ai.models.generateContent({
+                model,
+                contents: options.prompt,
+                config: {
+                  responseMimeType: "application/json",
+                  responseSchema: options.geminiSchema,
+                  temperature: options.temperature ?? 0.35,
+                },
+              }),
+              GEMINI_TIMEOUT_MS,
+              `Gemini (${model})`
             );
-          }
 
-          return JSON.parse(response.text) as T;
-        } catch (err) {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          errors.push(`Gemini: ${errMsg}`);
-          if (shouldTripGeminiCooldown(errMsg)) {
-            geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
-          }
-          if (configuredProviders.length > 1) {
+            if (!response.text) {
+              throw new Error(
+                `Gemini (${model}) retornou resposta vazia para ${options.taskLabel}.`
+              );
+            }
+
+            return JSON.parse(response.text) as T;
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            lastGeminiErr = `${model}: ${errMsg}`;
+            if (shouldTripGeminiCooldown(errMsg)) {
+              geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+              break;
+            }
             console.warn(
-              `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}. Tentando próximo provedor...`
+              `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}.`
             );
           }
         }
+
+        errors.push(`Gemini: ${lastGeminiErr}`);
         continue;
       }
 
