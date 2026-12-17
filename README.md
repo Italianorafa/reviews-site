@@ -38,6 +38,10 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
      npm run ingest:batch -- data/products.example.json
      npm run ingest:batch -- data/products.example.csv
      ```
+   - **Pré-gerar comparações para SEO (TTFB instantâneo):**
+     ```bash
+     npm run comparisons:pregenerate
+     ```
 
 5. Inicie o servidor local:
    ```bash

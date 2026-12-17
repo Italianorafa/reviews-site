@@ -9,7 +9,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "ingest": "tsx scripts/ingest-product.ts",
-    "ingest:batch": "tsx scripts/ingest-product.ts --file"
+    "ingest:batch": "tsx scripts/ingest-product.ts --file",
+    "comparisons:pregenerate": "tsx scripts/pregenerate-comparisons.ts"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
