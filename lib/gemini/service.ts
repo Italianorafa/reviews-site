@@ -20,8 +20,12 @@ import type {
 
 type AiProviderId = "gemini" | OpenAiCompatProviderId;
 
-const DEFAULT_GEMINI_MODEL = "gemini-pro-latest";
-const GEMINI_FALLBACK_MODELS = ["gemini-flash-latest", "gemini-2.5-flash"];
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_FALLBACK_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-pro",
+  "gemini-2.5-flash-lite",
+];
 const DEFAULT_PROVIDER_ORDER: AiProviderId[] = [
   "openrouter",
   "groq",
@@ -211,6 +215,7 @@ async function generateStructuredJsonWithFallback<T>(options: {
         );
         const ai = getGeminiClient();
         let lastGeminiErr = "Gemini falhou";
+        let allPermissionErrors = true;
 
         for (const model of geminiModels) {
           try {
@@ -238,9 +243,8 @@ async function generateStructuredJsonWithFallback<T>(options: {
           } catch (err) {
             const errMsg = err instanceof Error ? err.message : String(err);
             lastGeminiErr = `${model}: ${errMsg}`;
-            if (shouldTripGeminiCooldown(errMsg)) {
-              geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
-              break;
+            if (!shouldTripGeminiCooldown(errMsg)) {
+              allPermissionErrors = false;
             }
             console.warn(
               `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}.`
@@ -248,6 +252,9 @@ async function generateStructuredJsonWithFallback<T>(options: {
           }
         }
 
+        if (allPermissionErrors) {
+          geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+        }
         errors.push(`Gemini: ${lastGeminiErr}`);
         continue;
       }
