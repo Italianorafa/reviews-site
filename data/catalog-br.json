@@ -1,0 +1,187 @@
+[
+  {
+    "input": "Samsung Galaxy A55 5G 256GB",
+    "slug": "samsung-galaxy-a55-5g-256gb",
+    "category": "smartphones"
+  },
+  {
+    "input": "Motorola Edge 50 Fusion 256GB",
+    "slug": "motorola-edge-50-fusion-256gb",
+    "category": "smartphones"
+  },
+  {
+    "input": "Xiaomi Redmi Note 13 Pro 5G 256GB",
+    "slug": "xiaomi-redmi-note-13-pro-5g-256gb",
+    "category": "smartphones"
+  },
+  {
+    "input": "Apple iPhone 15 128GB",
+    "slug": "apple-iphone-15-128gb",
+    "category": "smartphones"
+  },
+  {
+    "input": "Lenovo IdeaPad 1i Intel Core i5 8GB 512GB",
+    "slug": "lenovo-ideapad-1i-intel-core-i5-8gb-512gb",
+    "category": "notebooks"
+  },
+  {
+    "input": "Acer Aspire 5 Intel Core i5 16GB 512GB",
+    "slug": "acer-aspire-5-intel-core-i5-16gb-512gb",
+    "category": "notebooks"
+  },
+  {
+    "input": "Apple MacBook Air M2 13 Polegadas 256GB",
+    "slug": "apple-macbook-air-m2-13-polegadas-256gb",
+    "category": "notebooks"
+  },
+  {
+    "input": "JBL Tune 520BT",
+    "slug": "jbl-tune-520bt",
+    "category": "fones-de-ouvido"
+  },
+  {
+    "input": "Samsung Galaxy Buds FE",
+    "slug": "samsung-galaxy-buds-fe",
+    "category": "fones-de-ouvido"
+  },
+  {
+    "input": "Sony WH-1000XM5",
+    "slug": "sony-wh-1000xm5",
+    "category": "fones-de-ouvido"
+  },
+  {
+    "input": "Samsung Galaxy Watch 7 44mm",
+    "slug": "samsung-galaxy-watch-7-44mm",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Amazfit Bip 5",
+    "slug": "amazfit-bip-5",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Apple Watch SE 2a Geracao 40mm",
+    "slug": "apple-watch-se-2a-geracao-40mm",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Samsung Galaxy Tab S9 FE 128GB",
+    "slug": "samsung-galaxy-tab-s9-fe-128gb",
+    "category": "tablets"
+  },
+  {
+    "input": "Apple iPad 10a Geracao 64GB",
+    "slug": "apple-ipad-10a-geracao-64gb",
+    "category": "tablets"
+  },
+  {
+    "input": "Xiaomi Redmi Pad SE 128GB",
+    "slug": "xiaomi-redmi-pad-se-128gb",
+    "category": "tablets"
+  },
+  {
+    "input": "LG UltraGear 24GN60R 24 Polegadas 144Hz",
+    "slug": "lg-ultragear-24gn60r-24-polegadas-144hz",
+    "category": "monitores"
+  },
+  {
+    "input": "Samsung Odyssey G30 24 Polegadas 144Hz",
+    "slug": "samsung-odyssey-g30-24-polegadas-144hz",
+    "category": "monitores"
+  },
+  {
+    "input": "Dell S2425H 24 Polegadas Full HD",
+    "slug": "dell-s2425h-24-polegadas-full-hd",
+    "category": "monitores"
+  },
+  {
+    "input": "Samsung Crystal UHD 50 Polegadas 4K DU8000",
+    "slug": "samsung-crystal-uhd-50-polegadas-4k-du8000",
+    "category": "smart-tvs"
+  },
+  {
+    "input": "LG 50 Polegadas 4K UHD UT8050",
+    "slug": "lg-50-polegadas-4k-uhd-ut8050",
+    "category": "smart-tvs"
+  },
+  {
+    "input": "TCL 50 Polegadas 4K QLED C655",
+    "slug": "tcl-50-polegadas-4k-qled-c655",
+    "category": "smart-tvs"
+  },
+  {
+    "input": "JBL Flip 6",
+    "slug": "jbl-flip-6",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "JBL Go 4",
+    "slug": "jbl-go-4",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "Anker Soundcore Motion 300",
+    "slug": "anker-soundcore-motion-300",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "Logitech MX Keys S",
+    "slug": "logitech-mx-keys-s",
+    "category": "teclados"
+  },
+  {
+    "input": "Redragon Kumara K552",
+    "slug": "redragon-kumara-k552",
+    "category": "teclados"
+  },
+  {
+    "input": "Logitech Pebble Keys 2 K380s",
+    "slug": "logitech-pebble-keys-2-k380s",
+    "category": "teclados"
+  },
+  {
+    "input": "Logitech MX Master 3S",
+    "slug": "logitech-mx-master-3s",
+    "category": "mouses"
+  },
+  {
+    "input": "Logitech G305 Lightspeed",
+    "slug": "logitech-g305-lightspeed",
+    "category": "mouses"
+  },
+  {
+    "input": "Logitech Pebble 2 M350s",
+    "slug": "logitech-pebble-2-m350s",
+    "category": "mouses"
+  },
+  {
+    "input": "PlayStation 5 Slim Edicao Digital 1TB",
+    "slug": "playstation-5-slim-edicao-digital-1tb",
+    "category": "consoles"
+  },
+  {
+    "input": "Xbox Series S 512GB",
+    "slug": "xbox-series-s-512gb",
+    "category": "consoles"
+  },
+  {
+    "input": "Nintendo Switch OLED 64GB",
+    "slug": "nintendo-switch-oled-64gb",
+    "category": "consoles"
+  },
+  {
+    "input": "GoPro HERO12 Black",
+    "slug": "gopro-hero12-black",
+    "category": "cameras"
+  },
+  {
+    "input": "Canon EOS R50",
+    "slug": "canon-eos-r50",
+    "category": "cameras"
+  },
+  {
+    "input": "DJI Osmo Pocket 3",
+    "slug": "dji-osmo-pocket-3",
+    "category": "cameras"
+  }
+]
