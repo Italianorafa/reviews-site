@@ -67,9 +67,14 @@ create index if not exists idx_comparisons_product_b on public.comparisons (prod
 create index if not exists idx_comparisons_created_at on public.comparisons (created_at desc);
 
 -- ----------------------------------------------------------------------------
--- Row Level Security (RLS)
+-- Permissões explícitas (GRANT) + Row Level Security (RLS)
 -- Leitura pública liberada (SEO/ISR); escrita restrita à Service Role Key
 -- ----------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+
+grant select on table public.products, public.comparisons to anon, authenticated;
+grant all privileges on table public.products, public.comparisons to service_role;
+
 alter table public.products enable row level security;
 alter table public.comparisons enable row level security;
 
