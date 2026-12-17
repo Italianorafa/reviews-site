@@ -144,15 +144,9 @@ export async function getComparisonBySlug(
   const supabase = getSupabasePublicClient();
   if (!supabase) return null;
 
-  const { data, error } = await supabase
+  const { data: comparison, error } = await supabase
     .from("comparisons")
-    .select(
-      `
-      *,
-      product_a:products!comparisons_product_a_id_fkey(*),
-      product_b:products!comparisons_product_b_id_fkey(*)
-    `
-    )
+    .select("*")
     .eq("slug", canonicalSlug)
     .maybeSingle();
 
@@ -164,11 +158,37 @@ export async function getComparisonBySlug(
     return null;
   }
 
-  if (!data || !data.product_a || !data.product_b) {
+  if (!comparison) {
     return null;
   }
 
-  return data as unknown as ComparisonWithProducts;
+  const { data: products, error: prodError } = await supabase
+    .from("products")
+    .select("*")
+    .in("id", [comparison.product_a_id, comparison.product_b_id]);
+
+  if (prodError || !products) {
+    if (prodError) {
+      console.error(
+        "[Supabase] Erro ao carregar produtos da comparação:",
+        prodError.message
+      );
+    }
+    return null;
+  }
+
+  const productA = products.find((p) => p.id === comparison.product_a_id);
+  const productB = products.find((p) => p.id === comparison.product_b_id);
+
+  if (!productA || !productB) {
+    return null;
+  }
+
+  return {
+    ...comparison,
+    product_a: productA,
+    product_b: productB,
+  };
 }
 
 export async function saveComparisonVerdict(input: {
@@ -212,26 +232,52 @@ export async function getRecentComparisons(
   const supabase = getSupabasePublicClient();
   if (!supabase) return [];
 
-  const { data, error } = await supabase
+  const { data: comparisons, error } = await supabase
     .from("comparisons")
-    .select(
-      `
-      *,
-      product_a:products!comparisons_product_a_id_fkey(*),
-      product_b:products!comparisons_product_b_id_fkey(*)
-    `
-    )
+    .select("*")
     .order("created_at", { ascending: false })
     .limit(limit);
 
-  if (error) {
-    console.error("[Supabase] Erro ao listar comparações:", error.message);
+  if (error || !comparisons || comparisons.length === 0) {
+    if (error) {
+      console.error("[Supabase] Erro ao listar comparações:", error.message);
+    }
     return [];
   }
 
-  return ((data ?? []) as unknown as ComparisonWithProducts[]).filter(
-    (item) => Boolean(item.product_a && item.product_b)
+  const productIds = Array.from(
+    new Set(comparisons.flatMap((c) => [c.product_a_id, c.product_b_id]))
   );
+
+  const { data: products, error: prodError } = await supabase
+    .from("products")
+    .select("*")
+    .in("id", productIds);
+
+  if (prodError || !products) {
+    if (prodError) {
+      console.error(
+        "[Supabase] Erro ao buscar produtos das comparações recentes:",
+        prodError.message
+      );
+    }
+    return [];
+  }
+
+  const productMap = new Map(products.map((p) => [p.id, p]));
+
+  return comparisons
+    .map((comp) => {
+      const productA = productMap.get(comp.product_a_id);
+      const productB = productMap.get(comp.product_b_id);
+      if (!productA || !productB) return null;
+      return {
+        ...comp,
+        product_a: productA,
+        product_b: productB,
+      };
+    })
+    .filter((item): item is ComparisonWithProducts => item !== null);
 }
 
 export async function getAllSlugsForSitemap(): Promise<{
