@@ -4,7 +4,11 @@ export interface JsonSchemaDefinition {
   required: string[];
 }
 
-export type OpenAiCompatProviderId = "nvidia" | "mistral" | "openrouter" | "groq";
+export type OpenAiCompatProviderId =
+  | "nvidia"
+  | "openrouter"
+  | "groq"
+  | "sambanova";
 
 interface ProviderSpec {
   id: OpenAiCompatProviderId;
@@ -60,22 +64,21 @@ const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
       /embed|whisper|tts|guard|moderation|rerank|parse|vision|kosmos|vila|neva|deplot|clip|sdxl|flux|cosmos/i,
     sendJsonResponseFormat: false,
   },
-  mistral: {
-    id: "mistral",
-    label: "Mistral",
-    apiKeyEnv: "MISTRAL_API_KEY",
-    modelEnv: "MISTRAL_MODEL",
-    defaultModel: "mistral-small-latest",
+  sambanova: {
+    id: "sambanova",
+    label: "SambaNova",
+    apiKeyEnv: "SAMBANOVA_API_KEY",
+    modelEnv: "SAMBANOVA_MODEL",
+    defaultModel: "Meta-Llama-3.3-70B-Instruct",
     fallbackModels: [
-      "mistral-small-latest",
-      "open-mistral-nemo",
-      "ministral-8b-latest",
+      "Meta-Llama-3.3-70B-Instruct",
+      "Qwen3-32B",
+      "DeepSeek-V3-0324",
     ],
-    chatUrl: "https://api.mistral.ai/v1/chat/completions",
-    modelsUrl: "https://api.mistral.ai/v1/models",
-    nonChatPattern:
-      /embed|moderation|ocr|voxtral|codestral-mamba|pixtral-12b-2409/i,
-    sendJsonResponseFormat: true,
+    chatUrl: "https://api.sambanova.ai/v1/chat/completions",
+    modelsUrl: "https://api.sambanova.ai/v1/models",
+    nonChatPattern: /embed|whisper|tts|guard|moderation|rerank|audio/i,
+    sendJsonResponseFormat: false,
   },
   openrouter: {
     id: "openrouter",

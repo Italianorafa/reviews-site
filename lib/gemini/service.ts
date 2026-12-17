@@ -1,4 +1,3 @@
-import { GoogleGenAI, Type, type Schema } from "@google/genai";
 import {
   generateStructuredWithOpenAiCompatProvider,
   getOpenAiCompatProviderLabel,
@@ -18,39 +17,26 @@ import type {
   SpecsRaw,
 } from "@/types/database";
 
-type AiProviderId = "gemini" | OpenAiCompatProviderId;
-
-const DEFAULT_GEMINI_MODEL = "gemini-4-neon";
-const DEFAULT_PROVIDER_ORDER: AiProviderId[] = [
+const DEFAULT_PROVIDER_ORDER: OpenAiCompatProviderId[] = [
+  "nvidia",
   "openrouter",
   "groq",
-  "nvidia",
-  "gemini",
-  "mistral",
+  "sambanova",
 ];
-const GEMINI_TIMEOUT_MS = 45000;
-const GEMINI_COOLDOWN_MS = 10 * 60 * 1000;
 
-let geminiCooldownUntil = 0;
-
-function hasGeminiApiKey(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY?.trim());
-}
-
-function getConfiguredProviderOrder(): AiProviderId[] {
+function getConfiguredProviderOrder(): OpenAiCompatProviderId[] {
   const rawOrder = process.env.AI_PROVIDER_ORDER?.trim();
-  const validIds = new Set<AiProviderId>([
+  const validIds = new Set<OpenAiCompatProviderId>([
     "nvidia",
-    "mistral",
     "openrouter",
     "groq",
-    "gemini",
+    "sambanova",
   ]);
 
   if (rawOrder) {
     const parsed = rawOrder
       .split(",")
-      .map((item) => item.trim().toLowerCase() as AiProviderId)
+      .map((item) => item.trim().toLowerCase() as OpenAiCompatProviderId)
       .filter((item) => validIds.has(item));
 
     if (parsed.length > 0) {
@@ -58,139 +44,50 @@ function getConfiguredProviderOrder(): AiProviderId[] {
     }
   }
 
-  const legacyPrimary = process.env.AI_PRIMARY_PROVIDER?.trim().toLowerCase() as
-    | AiProviderId
-    | undefined;
-  if (legacyPrimary && validIds.has(legacyPrimary)) {
-    return Array.from(new Set([legacyPrimary, ...DEFAULT_PROVIDER_ORDER]));
-  }
-
   return DEFAULT_PROVIDER_ORDER;
-}
-
-function isProviderConfigured(id: AiProviderId): boolean {
-  if (id === "gemini") return hasGeminiApiKey();
-  return hasOpenAiCompatProviderKey(id);
-}
-
-function isAnyProviderInCooldown(id: AiProviderId): boolean {
-  if (id === "gemini") return Date.now() < geminiCooldownUntil;
-  return isProviderInCooldown(id);
-}
-
-function getAnyProviderCooldownMs(id: AiProviderId): number {
-  if (id === "gemini") return Math.max(0, geminiCooldownUntil - Date.now());
-  return getProviderCooldownRemainingMs(id);
-}
-
-function shouldTripGeminiCooldown(errMsg: string): boolean {
-  const lower = errMsg.toLowerCase();
-  return (
-    lower.includes("api_key") ||
-    lower.includes("api key") ||
-    lower.includes("unauthorized") ||
-    lower.includes("permission") ||
-    lower.includes("401") ||
-    lower.includes("403")
-  );
-}
-
-function withTimeout<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-  label: string
-): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`Timeout após ${timeoutMs / 1000}s em ${label}`));
-    }, timeoutMs);
-
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      }
-    );
-  });
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error(
-      "Variável GEMINI_API_KEY não configurada. Adicione sua chave da API do Google Gemini no .env.local."
-    );
-  }
-  // Chaves no formato AQ.* são Vertex AI Express keys
-  if (apiKey.startsWith("AQ.")) {
-    return new GoogleGenAI({ vertexai: true, apiKey });
-  }
-  return new GoogleGenAI({ apiKey });
-}
-
-function getGeminiModel(): string {
-  return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
-}
-
-function shouldTryGeminiForSearch(): boolean {
-  if (!hasGeminiApiKey()) return false;
-  const order = getConfiguredProviderOrder().filter(isProviderConfigured);
-  return order[0] === "gemini" && Date.now() >= geminiCooldownUntil;
-}
-
 /**
- * Orquestrador multi-provedor com fallback em cadeia:
- * Gemini -> Cerebras -> Groq -> Mistral (ordem configurável via AI_PROVIDER_ORDER).
- * - Timeout curto (15s) no Gemini para nunca travar o site.
- * - Se um provedor atingir 429, entra em cooldown e o pedido pula imediatamente
- *   para o próximo provedor livre sem desperdiçar tempo.
+ * Orquestrador multi-provedor 100% gratuito com fallback em cadeia:
+ * NVIDIA Build -> OpenRouter (:free) -> Groq -> SambaNova Cloud
+ * (ordem configurável via AI_PROVIDER_ORDER).
  */
 async function generateStructuredJsonWithFallback<T>(options: {
   taskLabel: string;
   prompt: string;
-  geminiSchema: Schema;
   jsonSchema: JsonSchemaDefinition;
   temperature?: number;
   maxTokens?: number;
 }): Promise<T> {
-  const configuredProviders = getConfiguredProviderOrder().filter(
-    isProviderConfigured
+  const configuredProviders = getConfiguredProviderOrder().filter((id) =>
+    hasOpenAiCompatProviderKey(id)
   );
 
   if (configuredProviders.length === 0) {
     throw new Error(
-      "Nenhuma chave de IA configurada. Defina pelo menos uma entre OPENROUTER_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, GEMINI_API_KEY ou MISTRAL_API_KEY no .env.local."
+      "Nenhuma chave de IA configurada. Defina pelo menos uma entre NVIDIA_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY ou SAMBANOVA_API_KEY no .env.local."
     );
   }
 
   const errors: string[] = [];
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    // Na 1ª passagem, tenta primeiro provedores fora de cooldown
-    const readyProviders = configuredProviders.filter(
-      (id) => !isAnyProviderInCooldown(id)
-    );
+    let queue = configuredProviders.filter((id) => !isProviderInCooldown(id));
 
-    let queue = readyProviders;
-
-    // Se todos os provedores estiverem em cooldown temporário, espera o menor cooldown curto (até 25s)
+    // Se todos estiverem em cooldown curto de rate-limit (429), aguarda o menor cooldown (até 25s)
     if (queue.length === 0) {
       const retryableProviders = configuredProviders.filter(
-        (id) => getAnyProviderCooldownMs(id) <= 120000
+        (id) => getProviderCooldownRemainingMs(id) <= 120000
       );
       if (retryableProviders.length === 0) {
         break;
       }
       const waitMs = Math.min(
-        ...retryableProviders.map((id) => getAnyProviderCooldownMs(id))
+        ...retryableProviders.map((id) => getProviderCooldownRemainingMs(id))
       );
       if (attempt === 1 && waitMs > 0 && waitMs <= 25000) {
         console.warn(
@@ -199,51 +96,11 @@ async function generateStructuredJsonWithFallback<T>(options: {
           )}s para nova tentativa...`
         );
         await sleep(waitMs);
-        queue = retryableProviders;
-      } else {
-        queue = retryableProviders;
       }
+      queue = retryableProviders;
     }
 
     for (const providerId of queue) {
-      if (providerId === "gemini") {
-        const model = getGeminiModel();
-        try {
-          const ai = getGeminiClient();
-          const response = await withTimeout(
-            ai.models.generateContent({
-              model,
-              contents: options.prompt,
-              config: {
-                responseMimeType: "application/json",
-                responseSchema: options.geminiSchema,
-                temperature: options.temperature ?? 0.35,
-              },
-            }),
-            GEMINI_TIMEOUT_MS,
-            `Gemini (${model})`
-          );
-
-          if (!response.text) {
-            throw new Error(
-              `Gemini (${model}) retornou resposta vazia para ${options.taskLabel}.`
-            );
-          }
-
-          return JSON.parse(response.text) as T;
-        } catch (err) {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          if (shouldTripGeminiCooldown(errMsg)) {
-            geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
-          }
-          console.warn(
-            `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}.`
-          );
-          errors.push(`Gemini (${model}): ${errMsg}`);
-        }
-        continue;
-      }
-
       try {
         return await generateStructuredWithOpenAiCompatProvider<T>(providerId, {
           prompt: options.prompt,
@@ -267,76 +124,6 @@ async function generateStructuredJsonWithFallback<T>(options: {
     `Todos os provedores de IA falharam em ${options.taskLabel}: ${errors.join(" | ")}`
   );
 }
-
-const aiProfileSchema: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    one_liner: {
-      type: Type.STRING,
-      description:
-        "Resumo direto em 1 frase curta (máximo 180 caracteres) dizendo o que este produto faz de melhor para um comprador iniciante.",
-    },
-    best_for: {
-      type: Type.ARRAY,
-      description:
-        "Lista de 3 a 5 perfis ou cenários reais para os quais este produto é uma ótima escolha.",
-      items: { type: Type.STRING },
-    },
-    avoid_if: {
-      type: Type.ARRAY,
-      description:
-        "Lista de 3 a 4 motivos honestos e claros pelos quais o comprador deve evitar este produto.",
-      items: { type: Type.STRING },
-    },
-    translated_specs: {
-      type: Type.ARRAY,
-      description:
-        "De 6 a 10 especificações principais traduzidas para impacto prático no dia a dia, sem jargão técnico solto.",
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          label: {
-            type: Type.STRING,
-            description:
-              "Nome amigável da característica junto do valor principal (ex: 'Bateria de 5000 mAh', 'Tela 120 Hz AMOLED').",
-          },
-          meaning: {
-            type: Type.STRING,
-            description:
-              "Explicação em linguagem simples do que isso significa na prática para quem usa o produto todo dia.",
-          },
-        },
-        required: ["label", "meaning"],
-      },
-    },
-    real_world_feedback: {
-      type: Type.OBJECT,
-      description:
-        "Pontos que compradores costumam elogiar e reclamar no uso real após semanas de uso.",
-      properties: {
-        praised: {
-          type: Type.ARRAY,
-          description: "3 a 4 pontos fortes percebidos no uso real.",
-          items: { type: Type.STRING },
-        },
-        complained: {
-          type: Type.ARRAY,
-          description:
-            "2 a 4 limitações, poréns ou reclamações comuns no dia a dia.",
-          items: { type: Type.STRING },
-        },
-      },
-      required: ["praised", "complained"],
-    },
-  },
-  required: [
-    "one_liner",
-    "best_for",
-    "avoid_if",
-    "translated_specs",
-    "real_world_feedback",
-  ],
-};
 
 const aiProfileJsonSchema: JsonSchemaDefinition = {
   type: "object",
@@ -387,49 +174,6 @@ const aiProfileJsonSchema: JsonSchemaDefinition = {
     "translated_specs",
     "real_world_feedback",
   ],
-};
-
-const aiVerdictSchema: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    quick_decision: {
-      type: Type.STRING,
-      description:
-        "Resumo objetivo em 2 ou 3 frases respondendo direto qual comprar dependendo da prioridade do comprador. Nunca dê notas numéricas arbitrárias.",
-    },
-    winners_by_profile: {
-      type: Type.ARRAY,
-      description:
-        "De 4 a 6 perfis de uso comuns (ex: 'Melhor custo-benefício', 'Para quem prioriza câmera', 'Para bateria o dia inteiro'), indicando qual slug vence e o porquê em linguagem simples.",
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          profile: {
-            type: Type.STRING,
-            description: "Perfil ou prioridade do comprador.",
-          },
-          winner_slug: {
-            type: Type.STRING,
-            description:
-              "Exatamente o slug do produto vencedor ou 'empate' se forem equivalentes.",
-          },
-          reason: {
-            type: Type.STRING,
-            description:
-              "Explicação clara e prática de por que esse produto vence para esse perfil.",
-          },
-        },
-        required: ["profile", "winner_slug", "reason"],
-      },
-    },
-    key_differences: {
-      type: Type.ARRAY,
-      description:
-        "Lista de 4 a 6 diferenças práticas que realmente mudam a experiência no dia a dia entre os dois produtos.",
-      items: { type: Type.STRING },
-    },
-  },
-  required: ["quick_decision", "winners_by_profile", "key_differences"],
 };
 
 const aiVerdictJsonSchema: JsonSchemaDefinition = {
@@ -493,7 +237,6 @@ Regras obrigatórias de redação:
   const parsed = await generateStructuredJsonWithFallback<AiProfile>({
     taskLabel: "ai_profile",
     prompt,
-    geminiSchema: aiProfileSchema,
     jsonSchema: aiProfileJsonSchema,
     temperature: 0.4,
   });
@@ -564,7 +307,6 @@ Regras obrigatórias:
   const parsed = await generateStructuredJsonWithFallback<AiVerdict>({
     taskLabel: "ai_verdict",
     prompt,
-    geminiSchema: aiVerdictSchema,
     jsonSchema: aiVerdictJsonSchema,
     temperature: 0.35,
     maxTokens: 1500,
@@ -597,53 +339,6 @@ export interface ResearchedProductData {
   attributes: MercadoLivreRawAttribute[];
 }
 
-const researchedProductSchema: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    name: {
-      type: Type.STRING,
-      description:
-        "Nome comercial limpo e oficial do produto no Brasil (ex: 'Samsung Galaxy A55 5G 256GB').",
-    },
-    brand: {
-      type: Type.STRING,
-      description: "Marca oficial do produto (ex: 'Samsung', 'Motorola', 'Apple').",
-    },
-    category: {
-      type: Type.STRING,
-      description:
-        "Categoria em slug simples em português (ex: 'smartphones', 'notebooks', 'fones-de-ouvido', 'smartwatches', 'tablets', 'monitores', 'smart-tvs').",
-    },
-    estimated_price_brl: {
-      type: Type.NUMBER,
-      description:
-        "Preço médio aproximado em Reais (BRL) no mercado brasileiro, ou 0 se incerto.",
-    },
-    attributes: {
-      type: Type.ARRAY,
-      description:
-        "Lista de 10 a 18 especificações técnicas reais e verificáveis do produto.",
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          name: {
-            type: Type.STRING,
-            description:
-              "Nome da especificação (ex: 'Tela', 'Bateria', 'Processador', 'Memória RAM').",
-          },
-          value_name: {
-            type: Type.STRING,
-            description:
-              "Valor técnico claro (ex: '6,6 polegadas Super AMOLED 120 Hz', '5000 mAh').",
-          },
-        },
-        required: ["name", "value_name"],
-      },
-    },
-  },
-  required: ["name", "brand", "category", "attributes"],
-};
-
 const researchedProductJsonSchema: JsonSchemaDefinition = {
   type: "object",
   properties: {
@@ -675,54 +370,18 @@ interface RawResearchedProductResponse {
 }
 
 /**
- * Fallback inteligente quando a URL falha/bloqueia ou quando o produto é
- * informado apenas pelo nome: pesquisa especificações reais via Gemini
- * (com Google Search Grounding quando disponível) e, se o Gemini falhar,
- * cai automaticamente na Groq (gratuita).
+ * Pesquisa e estrutura especificações técnicas reais do produto usando a
+ * cadeia de provedores gratuitos (NVIDIA -> OpenRouter -> Groq -> SambaNova).
  */
 export async function researchProductWithGemini(input: {
   query: string;
   categoryHint?: string;
 }): Promise<ResearchedProductData> {
-  let groundedNotes = "";
-
-  if (shouldTryGeminiForSearch()) {
-    const model = getGeminiModel();
-    try {
-      const ai = getGeminiClient();
-      const searchResponse = await withTimeout(
-        ai.models.generateContent({
-          model,
-          contents: `Pesquise a ficha técnica oficial e atualizada no Brasil do produto "${input.query}"${
-            input.categoryHint ? ` (categoria sugerida: ${input.categoryHint})` : ""
-          }. Liste nome comercial exato, marca, categoria, faixa de preço aproximada em BRL e as principais especificações técnicas reais (tela, processador, RAM, armazenamento, bateria, câmeras, conectividade, peso, diferenciais). Seja factual e objetivo.`,
-          config: {
-            tools: [{ googleSearch: {} }],
-            temperature: 0.2,
-          },
-        }),
-        GEMINI_TIMEOUT_MS,
-        `Gemini Search (${model})`
-      );
-      groundedNotes = searchResponse.text?.trim() || "";
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : String(err);
-      if (shouldTripGeminiCooldown(errMsg)) {
-        geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
-      }
-      console.warn(
-        `[AI] Google Search Grounding no Gemini (${model}) indisponível; seguindo sem grounding:`,
-        errMsg
-      );
-    }
-  }
-
   const normalizePrompt = `
 Você é um catalogador técnico preciso. Estruture os dados reais do produto de tecnologia abaixo para o mercado brasileiro.
 
 Entrada solicitada: ${input.query}
 ${input.categoryHint ? `Categoria sugerida: ${input.categoryHint}` : ""}
-${groundedNotes ? `\nDados pesquisados na web:\n${groundedNotes.slice(0, 6000)}` : ""}
 
 Regras obrigatórias:
 1. Não invente especificações. Use apenas dados reais e reconhecidos do modelo.
@@ -736,7 +395,6 @@ Regras obrigatórias:
     await generateStructuredJsonWithFallback<RawResearchedProductResponse>({
       taskLabel: "product_research",
       prompt: normalizePrompt,
-      geminiSchema: researchedProductSchema,
       jsonSchema: researchedProductJsonSchema,
       temperature: 0.2,
     });
@@ -757,7 +415,8 @@ Regras obrigatórias:
 
   return {
     name: parsed.name?.trim() || input.query.trim(),
-    brand: parsed.brand?.trim() || input.query.trim().split(" ")[0] || "Genérica",
+    brand:
+      parsed.brand?.trim() || input.query.trim().split(" ")[0] || "Genérica",
     category: parsed.category?.trim() || input.categoryHint || "tecnologia",
     price,
     attributes: cleanAttributes,
@@ -772,15 +431,6 @@ export interface CompleteAiProductResult {
   attributes: MercadoLivreRawAttribute[];
   aiProfile: AiProfile;
 }
-
-const completeProductSchema: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    ...(researchedProductSchema.properties ?? {}),
-    ai_profile: aiProfileSchema,
-  },
-  required: ["name", "brand", "category", "attributes", "ai_profile"],
-};
 
 const completeProductJsonSchema: JsonSchemaDefinition = {
   type: "object",
@@ -831,7 +481,6 @@ Regras obrigatórias:
     await generateStructuredJsonWithFallback<RawCompleteProductResponse>({
       taskLabel: "complete_product",
       prompt,
-      geminiSchema: completeProductSchema,
       jsonSchema: completeProductJsonSchema,
       temperature: 0.35,
       maxTokens: 2048,
@@ -856,7 +505,6 @@ Regras obrigatórias:
       ? Math.round(parsed.estimated_price_brl)
       : null;
 
-  // Aceita tanto resposta aninhada em `ai_profile` quanto plana na raiz
   const rawProfile: Partial<AiProfile> = parsed.ai_profile ?? {
     one_liner: parsed.one_liner,
     best_for: parsed.best_for,
@@ -882,7 +530,6 @@ Regras obrigatórias:
     },
   };
 
-  // Se o modelo devolveu um ai_profile incompleto na chamada única, faz uma chamada focada para garantir análise completa
   const audit = auditAiProfile(aiProfile, name, brand);
   if (!audit.isComplete) {
     console.warn(
