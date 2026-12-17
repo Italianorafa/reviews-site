@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getSupabaseAdminClient } from "../lib/supabase/server";
 import {
+  generateCompleteProductWithAi,
   generateProductAiProfile,
   researchProductWithGemini,
 } from "../lib/gemini/service";
@@ -13,7 +14,7 @@ import {
   type ExtractedProductData,
 } from "../lib/sources/url-extractor";
 import { slugify } from "../lib/utils";
-import type { MercadoLivreRawAttribute } from "../types/database";
+import type { AiProfile, MercadoLivreRawAttribute } from "../types/database";
 
 // Carrega .env.local (prioridade) e .env
 loadEnv({ path: path.resolve(process.cwd(), ".env.local") });
@@ -35,6 +36,8 @@ interface ParsedCliArgs {
   singleItem?: IngestItemOptions;
   defaultSource: SourceMode;
   delayMs: number;
+  skipExisting: boolean;
+  onlyCategory?: string;
 }
 
 interface BatchRecord {
@@ -48,6 +51,11 @@ interface BatchRecord {
   image_url?: string;
   slug?: string;
   source?: string;
+}
+
+interface ResolvedProductWithOptionalProfile {
+  extracted: ExtractedProductData;
+  precomputedAiProfile?: AiProfile;
 }
 
 function parseSourceMode(raw?: string): SourceMode {
@@ -66,21 +74,19 @@ function printUsage(): void {
       "  npm run ingest -- <URL_do_produto_ou_nome> [opções]",
       "",
       "Uso (em lote via JSON ou CSV):",
-      "  npm run ingest:batch -- data/products.example.json",
-      "  npm run ingest -- --file data/products.example.csv",
+      "  npm run ingest:batch -- data/catalog-br.json --skip-existing",
+      "  npm run ingest:batch -- data/catalog-br.json --only-category notebooks --skip-existing",
       "",
       "Opções:",
       "  --file <caminho>            Importa uma lista de produtos (.json ou .csv)",
-      "  --source <auto|url|gemini>  Fonte (padrão: auto = URL -> fallback Gemini)",
+      "  --source <auto|url|gemini>  Fonte (padrão: auto = URL -> fallback IA)",
       "  --category <slug>           Força a categoria (ex: smartphones, notebooks)",
+      "  --only-category <slug>      No modo lote, importa apenas itens desta categoria",
+      "  --skip-existing             Pula itens cujo slug já exista no Supabase",
       "  --affiliate <url>           Define o link de afiliado",
       "  --image <url>               Define manualmente a URL da imagem",
       "  --slug <slug>               Define manualmente o slug do produto",
-      "  --delay <ms>                Pausa entre itens no modo lote (padrão: 5000)",
-      "",
-      "Exemplos:",
-      '  npm run ingest -- "https://www.samsung.com/br/smartphones/galaxy-a/galaxy-a55-5g/" --category smartphones --affiliate "https://amzn.to/seu-link"',
-      '  npm run ingest -- "Samsung Galaxy A55 256GB" --category smartphones',
+      "  --delay <ms>                Pausa entre itens no modo lote (padrão: 4000)",
     ].join("\n")
   );
 }
@@ -90,10 +96,12 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
   let filePath: string | undefined;
   let source: SourceMode = "auto";
   let categoryOverride: string | undefined;
+  let onlyCategory: string | undefined;
   let affiliateOverride: string | undefined;
   let imageOverride: string | undefined;
   let slugOverride: string | undefined;
-  let delayMs = 5000;
+  let delayMs = 4000;
+  let skipExisting = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -106,6 +114,11 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
     } else if (arg === "--category" && argv[i + 1]) {
       categoryOverride = argv[i + 1];
       i += 1;
+    } else if (arg === "--only-category" && argv[i + 1]) {
+      onlyCategory = normalizeCategorySlug(argv[i + 1]);
+      i += 1;
+    } else if (arg === "--skip-existing") {
+      skipExisting = true;
     } else if (arg === "--affiliate" && argv[i + 1]) {
       affiliateOverride = argv[i + 1];
       i += 1;
@@ -127,7 +140,13 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
   }
 
   if (filePath) {
-    return { filePath, defaultSource: source, delayMs };
+    return {
+      filePath,
+      defaultSource: source,
+      delayMs,
+      skipExisting,
+      onlyCategory,
+    };
   }
 
   const input = positional.join(" ").trim();
@@ -139,6 +158,8 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
   return {
     defaultSource: source,
     delayMs,
+    skipExisting,
+    onlyCategory,
     singleItem: {
       input,
       source,
@@ -279,63 +300,65 @@ function mergeAttributes(
   return merged;
 }
 
-async function fetchFromGeminiFallback(
-  options: IngestItemOptions,
-  queryOverride?: string
-): Promise<ExtractedProductData> {
-  const query = queryOverride || options.input;
+async function fetchFromAiSingleCall(
+  options: IngestItemOptions
+): Promise<ResolvedProductWithOptionalProfile> {
   console.log(
-    `[Gemini Fallback] Pesquisando ficha técnica real para "${query}"...`
+    `[IA] Gerando ficha técnica + perfil traduzido em 1 chamada para "${options.input}"...`
   );
 
-  const researched = await researchProductWithGemini({
-    query,
+  const complete = await generateCompleteProductWithAi({
+    query: options.input,
     categoryHint: options.categoryOverride,
   });
 
   const affiliateFallback = isHttpUrl(options.input) ? options.input : null;
 
   return {
-    source: "gemini_fallback",
-    sourceId: slugify(researched.name),
-    name: researched.name,
-    brand: researched.brand,
-    category: normalizeCategorySlug(researched.category),
-    imageUrl: null,
-    affiliateUrl: affiliateFallback,
-    inStock: true,
-    specsRaw: {
+    extracted: {
       source: "gemini_fallback",
-      source_id: slugify(researched.name),
-      category_name: researched.category,
-      price: researched.price,
-      currency_id: "BRL",
-      permalink: affiliateFallback,
-      attributes: researched.attributes,
+      sourceId: slugify(complete.name),
+      name: complete.name,
+      brand: complete.brand,
+      category: normalizeCategorySlug(complete.category),
+      imageUrl: null,
+      affiliateUrl: affiliateFallback,
+      inStock: true,
+      specsRaw: {
+        source: "gemini_fallback",
+        source_id: slugify(complete.name),
+        category_name: complete.category,
+        price: complete.price,
+        currency_id: "BRL",
+        permalink: affiliateFallback,
+        attributes: complete.attributes,
+      },
     },
+    precomputedAiProfile: complete.aiProfile,
   };
 }
 
 async function resolveProductData(
   options: IngestItemOptions
-): Promise<ExtractedProductData> {
+): Promise<ResolvedProductWithOptionalProfile> {
   if (options.source === "gemini") {
-    return fetchFromGeminiFallback(options);
+    return fetchFromAiSingleCall(options);
   }
 
   const inputIsUrl = isHttpUrl(options.input);
 
   if (inputIsUrl) {
-    console.log(`[URL] Extraindo metadados e ficha técnica de ${options.input}...`);
+    console.log(
+      `[URL] Extraindo metadados e ficha técnica de ${options.input}...`
+    );
     try {
       const urlData = await extractProductFromUrl(options.input);
       if (urlData) {
         const attrCount = urlData.specsRaw.attributes?.length ?? 0;
 
-        // Se a página trouxe título/imagem mas poucos dados técnicos, enriquece com Gemini
         if (options.source === "auto" && attrCount < 5) {
           console.log(
-            `[URL] Página retornou ${attrCount} atributos. Enriquecendo ficha técnica com Gemini...`
+            `[URL] Página retornou ${attrCount} atributos. Enriquecendo ficha técnica com IA...`
           );
           try {
             const enriched = await researchProductWithGemini({
@@ -343,33 +366,35 @@ async function resolveProductData(
               categoryHint: options.categoryOverride || urlData.category,
             });
             return {
-              ...urlData,
-              brand:
-                urlData.brand && urlData.brand !== "Genérica"
-                  ? urlData.brand
-                  : enriched.brand,
-              category:
-                urlData.category !== "tecnologia"
-                  ? urlData.category
-                  : normalizeCategorySlug(enriched.category),
-              specsRaw: {
-                ...urlData.specsRaw,
-                price: urlData.specsRaw.price ?? enriched.price,
-                attributes: mergeAttributes(
-                  urlData.specsRaw.attributes ?? [],
-                  enriched.attributes
-                ),
+              extracted: {
+                ...urlData,
+                brand:
+                  urlData.brand && urlData.brand !== "Genérica"
+                    ? urlData.brand
+                    : enriched.brand,
+                category:
+                  urlData.category !== "tecnologia"
+                    ? urlData.category
+                    : normalizeCategorySlug(enriched.category),
+                specsRaw: {
+                  ...urlData.specsRaw,
+                  price: urlData.specsRaw.price ?? enriched.price,
+                  attributes: mergeAttributes(
+                    urlData.specsRaw.attributes ?? [],
+                    enriched.attributes
+                  ),
+                },
               },
             };
           } catch (enrichErr) {
             console.warn(
-              "[Gemini] Não foi possível enriquecer specs adicionais; seguindo com dados da URL:",
+              "[IA] Não foi possível enriquecer specs adicionais; seguindo com dados da URL:",
               enrichErr instanceof Error ? enrichErr.message : String(enrichErr)
             );
           }
         }
 
-        return urlData;
+        return { extracted: urlData };
       }
 
       console.warn(
@@ -381,7 +406,7 @@ async function resolveProductData(
         throw err;
       }
       console.warn(
-        `[URL] Não foi possível extrair da página (${message}). Acionando fallback Gemini...`
+        `[URL] Não foi possível extrair da página (${message}). Acionando fallback IA...`
       );
     }
 
@@ -394,17 +419,36 @@ async function resolveProductData(
     throw new Error(
       `Modo --source url exige uma URL válida (http:// ou https://). Recebido: "${options.input}"`
     );
-  } else {
-    console.log(
-      "[Ingestão] Entrada por nome detectada — usando Gemini para pesquisar ficha técnica."
-    );
   }
 
-  return fetchFromGeminiFallback(options);
+  return fetchFromAiSingleCall(options);
 }
 
-async function ingestSingleProduct(options: IngestItemOptions): Promise<void> {
-  const extracted = await resolveProductData(options);
+async function fetchExistingSlugs(): Promise<Set<string>> {
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase.from("products").select("slug");
+  if (error || !data) {
+    return new Set();
+  }
+  return new Set(data.map((row) => row.slug));
+}
+
+async function ingestSingleProduct(
+  options: IngestItemOptions,
+  existingSlugs?: Set<string>
+): Promise<"ingested" | "skipped"> {
+  const candidateSlug = options.slugOverride
+    ? slugify(options.slugOverride)
+    : !isHttpUrl(options.input)
+      ? slugify(options.input)
+      : null;
+
+  if (existingSlugs && candidateSlug && existingSlugs.has(candidateSlug)) {
+    console.log(`[Pulado] Produto já cadastrado no Supabase: /produto/${candidateSlug}`);
+    return "skipped";
+  }
+
+  const { extracted, precomputedAiProfile } = await resolveProductData(options);
 
   const category = options.categoryOverride
     ? normalizeCategorySlug(options.categoryOverride)
@@ -415,20 +459,30 @@ async function ingestSingleProduct(options: IngestItemOptions): Promise<void> {
   const affiliateUrl = options.affiliateOverride || extracted.affiliateUrl;
   const imageUrl = options.imageOverride || extracted.imageUrl;
 
+  if (existingSlugs && existingSlugs.has(slug)) {
+    console.log(`[Pulado] Produto já cadastrado no Supabase: /produto/${slug}`);
+    return "skipped";
+  }
+
   console.log(
     `[Ingestão] Fonte: ${extracted.source} | Produto: ${extracted.name} (${extracted.brand})`
   );
   console.log(
     `[Ingestão] Atributos coletados: ${extracted.specsRaw.attributes?.length ?? 0} | Categoria: ${category}`
   );
-  console.log("[Gemini] Gerando perfil traduzido para compradores iniciantes...");
 
-  const aiProfile = await generateProductAiProfile({
-    name: extracted.name,
-    brand: extracted.brand,
-    category,
-    specsRaw: extracted.specsRaw,
-  });
+  let aiProfile: AiProfile;
+  if (precomputedAiProfile) {
+    aiProfile = precomputedAiProfile;
+  } else {
+    console.log("[IA] Gerando perfil traduzido para compradores iniciantes...");
+    aiProfile = await generateProductAiProfile({
+      name: extracted.name,
+      brand: extracted.brand,
+      category,
+      specsRaw: extracted.specsRaw,
+    });
+  }
 
   console.log("[Supabase] Salvando (upsert) na tabela products...");
   const supabase = getSupabaseAdminClient();
@@ -458,21 +512,18 @@ async function ingestSingleProduct(options: IngestItemOptions): Promise<void> {
     );
   }
 
+  existingSlugs?.add(data.slug);
+
   console.log("--------------------------------------------------");
   console.log("Ingestão concluída com sucesso!");
   console.log(`Fonte:     ${extracted.source}`);
-  console.log(`ID:        ${data.id}`);
   console.log(`Produto:   ${data.name}`);
   console.log(`Categoria: ${data.category}`);
   console.log(`URL:       /produto/${data.slug}`);
-  if (imageUrl) {
-    console.log(`Imagem:    ${imageUrl}`);
-  }
-  if (affiliateUrl) {
-    console.log(`Afiliado:  ${affiliateUrl}`);
-  }
   console.log(`Resumo IA: ${aiProfile.one_liner}`);
   console.log("--------------------------------------------------");
+
+  return "ingested";
 }
 
 function sleep(ms: number): Promise<void> {
@@ -481,9 +532,12 @@ function sleep(ms: number): Promise<void> {
 
 async function main() {
   const parsed = parseCliArgs(process.argv.slice(2));
+  const existingSlugs = parsed.skipExisting
+    ? await fetchExistingSlugs()
+    : undefined;
 
   if (parsed.singleItem) {
-    await ingestSingleProduct(parsed.singleItem);
+    await ingestSingleProduct(parsed.singleItem, existingSlugs);
     return;
   }
 
@@ -492,23 +546,43 @@ async function main() {
     process.exit(1);
   }
 
-  const items = loadBatchItems(parsed.filePath, parsed.defaultSource);
+  let items = loadBatchItems(parsed.filePath, parsed.defaultSource);
+
+  if (parsed.onlyCategory) {
+    items = items.filter(
+      (item) =>
+        item.categoryOverride &&
+        normalizeCategorySlug(item.categoryOverride) === parsed.onlyCategory
+    );
+  }
+
   if (items.length === 0) {
-    throw new Error("Nenhum item válido encontrado no arquivo de lote.");
+    throw new Error(
+      parsed.onlyCategory
+        ? `Nenhum item encontrado na categoria "${parsed.onlyCategory}" em "${parsed.filePath}".`
+        : "Nenhum item válido encontrado no arquivo de lote."
+    );
   }
 
   console.log(
-    `[Lote] Iniciando ingestão de ${items.length} produto(s) de "${parsed.filePath}"...`
+    `[Lote] Iniciando ingestão de ${items.length} produto(s) de "${parsed.filePath}"${
+      parsed.skipExisting ? " (pulando já cadastrados)" : ""
+    }...`
   );
 
   let succeeded = 0;
+  let skipped = 0;
   const failures: Array<{ input: string; error: string }> = [];
 
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
     console.log(`\n========== [${i + 1}/${items.length}] ${item.input} ==========`);
     try {
-      await ingestSingleProduct(item);
+      const status = await ingestSingleProduct(item, existingSlugs);
+      if (status === "skipped") {
+        skipped += 1;
+        continue;
+      }
       succeeded += 1;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -523,10 +597,10 @@ async function main() {
 
   console.log("\n==================================================");
   console.log(
-    `Resumo do lote: ${succeeded} concluído(s) | ${failures.length} falha(s)`
+    `Resumo do lote: ${succeeded} importado(s) | ${skipped} pulado(s) | ${failures.length} falha(s)`
   );
   if (failures.length > 0) {
-    console.log("Itens com falha:");
+    console.log("Itens com falha (rode novamente com --skip-existing para tentar só eles):");
     for (const fail of failures) {
       console.log(` - ${fail.input}: ${fail.error}`);
     }

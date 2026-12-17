@@ -625,3 +625,118 @@ Regras obrigatórias:
     attributes: cleanAttributes,
   };
 }
+
+export interface CompleteAiProductResult {
+  name: string;
+  brand: string;
+  category: string;
+  price: number | null;
+  attributes: MercadoLivreRawAttribute[];
+  aiProfile: AiProfile;
+}
+
+const completeProductSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    ...(researchedProductSchema.properties ?? {}),
+    ai_profile: aiProfileSchema,
+  },
+  required: ["name", "brand", "category", "attributes", "ai_profile"],
+};
+
+const completeProductJsonSchema: JsonSchemaDefinition = {
+  type: "object",
+  properties: {
+    name: { type: "string" },
+    brand: { type: "string" },
+    category: { type: "string" },
+    estimated_price_brl: { type: "number" },
+    attributes: researchedProductJsonSchema.properties.attributes,
+    ai_profile: aiProfileJsonSchema,
+  },
+  required: ["name", "brand", "category", "attributes", "ai_profile"],
+};
+
+interface RawCompleteProductResponse extends RawResearchedProductResponse {
+  ai_profile?: Partial<AiProfile>;
+}
+
+/**
+ * Gera ficha técnica bruta + perfil traduzido para compradores iniciantes em
+ * UMA ÚNICA chamada de IA (2x mais rápido e metade do consumo de tokens no lote).
+ */
+export async function generateCompleteProductWithAi(input: {
+  query: string;
+  categoryHint?: string;
+}): Promise<CompleteAiProductResult> {
+  const prompt = `
+Você é um especialista em tecnologia escrevendo para COMPRADORES INICIANTES no Brasil.
+Para o produto "${input.query}"${
+    input.categoryHint ? ` (categoria: ${input.categoryHint})` : ""
+  }, devolva em UM ÚNICO JSON:
+1. Os dados reais de catálogo (name, brand, category, estimated_price_brl em BRL ou 0 se incerto, e 8 a 14 attributes técnicos verificáveis).
+2. O perfil traduzido completo em "ai_profile" (one_liner curto, 3 a 4 best_for, 3 a 4 avoid_if, 6 a 8 translated_specs explicando o impacto real sem jargão solto, e real_world_feedback com 3 praised e 2 a 3 complained honestos).
+
+Regras obrigatórias:
+- Escreva em português do Brasil natural, direto e confiável — sem tom robótico nem propaganda exagerada.
+- Não invente especificações; use apenas dados reais e reconhecidos do modelo.
+- Nunca jogue siglas (Hz, mAh, IPS, OLED, ANC, SSD, NVMe, DPI, etc.) sem traduzir o impacto prático.
+- Preencha exatamente o schema JSON solicitado.
+`.trim();
+
+  const parsed =
+    await generateStructuredJsonWithFallback<RawCompleteProductResponse>({
+      taskLabel: "complete_product",
+      prompt,
+      geminiSchema: completeProductSchema,
+      jsonSchema: completeProductJsonSchema,
+      temperature: 0.35,
+      maxTokens: 2048,
+    });
+
+  const name = parsed.name?.trim() || input.query.trim();
+  const brand =
+    parsed.brand?.trim() || input.query.trim().split(" ")[0] || "Genérica";
+  const category = parsed.category?.trim() || input.categoryHint || "tecnologia";
+
+  const cleanAttributes: MercadoLivreRawAttribute[] = (parsed.attributes ?? [])
+    .filter((attr) => Boolean(attr.name && attr.value_name))
+    .map((attr, idx) => ({
+      id: `AI_SPEC_${idx + 1}`,
+      name: String(attr.name).trim(),
+      value_name: String(attr.value_name).trim(),
+    }));
+
+  const price =
+    typeof parsed.estimated_price_brl === "number" &&
+    parsed.estimated_price_brl > 0
+      ? Math.round(parsed.estimated_price_brl)
+      : null;
+
+  const rawProfile = parsed.ai_profile;
+  const aiProfile: AiProfile = {
+    one_liner: rawProfile?.one_liner?.trim() || `${name} da ${brand}.`,
+    best_for: Array.isArray(rawProfile?.best_for) ? rawProfile.best_for : [],
+    avoid_if: Array.isArray(rawProfile?.avoid_if) ? rawProfile.avoid_if : [],
+    translated_specs: Array.isArray(rawProfile?.translated_specs)
+      ? rawProfile.translated_specs
+      : [],
+    real_world_feedback: {
+      praised: Array.isArray(rawProfile?.real_world_feedback?.praised)
+        ? rawProfile.real_world_feedback.praised
+        : [],
+      complained: Array.isArray(rawProfile?.real_world_feedback?.complained)
+        ? rawProfile.real_world_feedback.complained
+        : [],
+    },
+  };
+
+  return {
+    name,
+    brand,
+    category,
+    price,
+    attributes: cleanAttributes,
+    aiProfile,
+  };
+}
