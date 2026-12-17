@@ -9,6 +9,7 @@ import {
   type JsonSchemaDefinition,
   type OpenAiCompatProviderId,
 } from "@/lib/ai/providers";
+import { auditAiProfile } from "@/lib/ai/validate-profile";
 import type {
   AiProfile,
   AiVerdict,
@@ -791,6 +792,11 @@ const completeProductJsonSchema: JsonSchemaDefinition = {
 
 interface RawCompleteProductResponse extends RawResearchedProductResponse {
   ai_profile?: Partial<AiProfile>;
+  one_liner?: string;
+  best_for?: string[];
+  avoid_if?: string[];
+  translated_specs?: AiProfile["translated_specs"];
+  real_world_feedback?: AiProfile["real_world_feedback"];
 }
 
 /**
@@ -845,23 +851,57 @@ Regras obrigatórias:
       ? Math.round(parsed.estimated_price_brl)
       : null;
 
-  const rawProfile = parsed.ai_profile;
-  const aiProfile: AiProfile = {
-    one_liner: rawProfile?.one_liner?.trim() || `${name} da ${brand}.`,
-    best_for: Array.isArray(rawProfile?.best_for) ? rawProfile.best_for : [],
-    avoid_if: Array.isArray(rawProfile?.avoid_if) ? rawProfile.avoid_if : [],
-    translated_specs: Array.isArray(rawProfile?.translated_specs)
+  // Aceita tanto resposta aninhada em `ai_profile` quanto plana na raiz
+  const rawProfile: Partial<AiProfile> = parsed.ai_profile ?? {
+    one_liner: parsed.one_liner,
+    best_for: parsed.best_for,
+    avoid_if: parsed.avoid_if,
+    translated_specs: parsed.translated_specs,
+    real_world_feedback: parsed.real_world_feedback,
+  };
+
+  let aiProfile: AiProfile = {
+    one_liner: rawProfile.one_liner?.trim() || `${name} da ${brand}.`,
+    best_for: Array.isArray(rawProfile.best_for) ? rawProfile.best_for : [],
+    avoid_if: Array.isArray(rawProfile.avoid_if) ? rawProfile.avoid_if : [],
+    translated_specs: Array.isArray(rawProfile.translated_specs)
       ? rawProfile.translated_specs
       : [],
     real_world_feedback: {
-      praised: Array.isArray(rawProfile?.real_world_feedback?.praised)
+      praised: Array.isArray(rawProfile.real_world_feedback?.praised)
         ? rawProfile.real_world_feedback.praised
         : [],
-      complained: Array.isArray(rawProfile?.real_world_feedback?.complained)
+      complained: Array.isArray(rawProfile.real_world_feedback?.complained)
         ? rawProfile.real_world_feedback.complained
         : [],
     },
   };
+
+  // Se o modelo devolveu um ai_profile incompleto na chamada única, faz uma chamada focada para garantir análise completa
+  const audit = auditAiProfile(aiProfile, name, brand);
+  if (!audit.isComplete) {
+    console.warn(
+      `[AI] Perfil incompleto na chamada única (${audit.missingReasons.join(", ")}). Gerando ai_profile dedicado...`
+    );
+    aiProfile = await generateProductAiProfile({
+      name,
+      brand,
+      category,
+      specsRaw: {
+        source: "gemini_fallback",
+        price,
+        currency_id: "BRL",
+        attributes: cleanAttributes,
+      },
+    });
+
+    const retryAudit = auditAiProfile(aiProfile, name, brand);
+    if (!retryAudit.isComplete) {
+      throw new Error(
+        `A IA não gerou uma análise completa para "${name}": ${retryAudit.missingReasons.join(", ")}`
+      );
+    }
+  }
 
   return {
     name,
