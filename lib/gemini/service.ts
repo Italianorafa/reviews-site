@@ -20,11 +20,11 @@ import type {
 
 type AiProviderId = "gemini" | OpenAiCompatProviderId;
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-4-neon";
 const GEMINI_FALLBACK_MODELS = [
+  "gemini-4-neon",
   "gemini-2.5-flash",
   "gemini-2.5-pro",
-  "gemini-2.5-flash-lite",
 ];
 const DEFAULT_PROVIDER_ORDER: AiProviderId[] = [
   "openrouter",

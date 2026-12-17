@@ -35,10 +35,10 @@ async function testGemini() {
   const isVertexExpress = apiKey.startsWith("AQ.");
   const candidateModels = Array.from(
     new Set([
-      process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash",
+      process.env.GEMINI_MODEL?.trim() || "gemini-4-neon",
+      "gemini-4-neon",
       "gemini-2.5-flash",
       "gemini-2.5-pro",
-      "gemini-2.5-flash-lite",
     ])
   );
 
