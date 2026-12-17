@@ -1,3 +1,4 @@
+import { Suspense, cache } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -14,6 +15,7 @@ import {
 import { AdSlot } from "@/components/AdSlot";
 import { generateComparisonAiVerdict } from "@/lib/gemini/service";
 import {
+  getAllSlugsForSitemap,
   getComparisonBySlug,
   getProductsBySlugs,
   saveComparisonVerdict,
@@ -24,12 +26,30 @@ import {
   formatCategoryLabel,
   parseComparisonSlug,
 } from "@/lib/utils";
-import type { ComparisonWithProducts, Product } from "@/types/database";
+import type { AiVerdict, Product } from "@/types/database";
 
 export const revalidate = 86400;
 
 interface ComparePageProps {
   params: Promise<{ slug: string }>;
+}
+
+const getCachedComparison = cache(async (canonicalSlug: string) => {
+  return getComparisonBySlug(canonicalSlug);
+});
+
+const getCachedProductsPair = cache(async (slugA: string, slugB: string) => {
+  const products = await getProductsBySlugs([slugA, slugB]);
+  const productA = products.find((p) => p.slug === slugA) ?? null;
+  const productB = products.find((p) => p.slug === slugB) ?? null;
+  return { productA, productB };
+});
+
+export async function generateStaticParams() {
+  const { comparisons } = await getAllSlugsForSitemap();
+  return comparisons.map((comparison) => ({
+    slug: comparison.slug,
+  }));
 }
 
 export async function generateMetadata({
@@ -46,7 +66,7 @@ export async function generateMetadata({
   }
 
   const canonicalUrl = buildCanonicalUrl(`/comparar/${parsed.canonicalSlug}`);
-  const existing = await getComparisonBySlug(parsed.canonicalSlug);
+  const existing = await getCachedComparison(parsed.canonicalSlug);
 
   if (existing) {
     return {
@@ -60,12 +80,10 @@ export async function generateMetadata({
     };
   }
 
-  const products = await getProductsBySlugs([
+  const { productA, productB } = await getCachedProductsPair(
     parsed.sortedSlugA,
-    parsed.sortedSlugB,
-  ]);
-  const productA = products.find((p) => p.slug === parsed.sortedSlugA);
-  const productB = products.find((p) => p.slug === parsed.sortedSlugB);
+    parsed.sortedSlugB
+  );
 
   if (!productA || !productB) {
     return {
@@ -83,46 +101,14 @@ export async function generateMetadata({
   };
 }
 
-/**
- * Resolve a comparação usando Lazy Generation:
- * 1. Busca na tabela comparisons.
- * 2. Se ainda não existir, busca os dois produtos, gera o veredito via Gemini
- *    com Structured Outputs e persiste no Supabase para os próximos acessos.
- */
-async function resolveOrGenerateComparison(
-  canonicalSlug: string,
-  slugA: string,
-  slugB: string
-): Promise<ComparisonWithProducts | null> {
-  const existing = await getComparisonBySlug(canonicalSlug);
-  if (existing) {
-    return existing;
-  }
-
-  const products = await getProductsBySlugs([slugA, slugB]);
-  const productA = products.find((p) => p.slug === slugA);
-  const productB = products.find((p) => p.slug === slugB);
-
-  if (!productA || !productB) {
-    return null;
-  }
-
-  const aiVerdict = await generateComparisonAiVerdict(productA, productB);
-
-  return saveComparisonVerdict({
-    slug: canonicalSlug,
-    productA,
-    productB,
-    aiVerdict,
-  });
-}
-
 function ProductHeaderCard({
   product,
   badge,
+  priority = false,
 }: {
   product: Product;
   badge: string;
+  priority?: boolean;
 }) {
   return (
     <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -143,6 +129,7 @@ function ProductHeaderCard({
               src={product.image_url}
               alt={product.name}
               fill
+              priority={priority}
               sizes="(max-width: 768px) 100vw, 45vw"
               className="object-contain p-3"
             />
@@ -189,6 +176,201 @@ function ProductHeaderCard({
   );
 }
 
+function VerdictContent({
+  verdict,
+  productA,
+  productB,
+}: {
+  verdict: AiVerdict;
+  productA: Product;
+  productB: Product;
+}) {
+  return (
+    <div className="space-y-10">
+      {/* Decisão Rápida */}
+      <section
+        aria-labelledby="decisao-rapida-heading"
+        className="rounded-3xl border border-brand-200 bg-brand-50/70 p-6 sm:p-8"
+      >
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-5 w-5 text-brand-600" aria-hidden="true" />
+          <h2
+            id="decisao-rapida-heading"
+            className="text-lg font-bold text-slate-900 sm:text-xl"
+          >
+            Resumo da decisão
+          </h2>
+        </div>
+        <p className="mt-3 text-base leading-relaxed text-slate-800">
+          {verdict.quick_decision}
+        </p>
+      </section>
+
+      {/* Veredito por Perfil de Uso */}
+      <section
+        aria-labelledby="veredito-perfil-heading"
+        className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+      >
+        <div className="flex items-center gap-2.5">
+          <Trophy className="h-6 w-6 text-amber-500" aria-hidden="true" />
+          <h2
+            id="veredito-perfil-heading"
+            className="text-xl font-bold text-slate-900 sm:text-2xl"
+          >
+            Veredito por Perfil de Uso
+          </h2>
+        </div>
+        <p className="mt-1.5 text-sm text-slate-600">
+          Encontre o cenário mais parecido com o seu para descobrir o vencedor
+          imediato.
+        </p>
+
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          {(verdict.winners_by_profile ?? []).map((item, idx) => {
+            const isWinnerA = item.winner_slug === productA.slug;
+            const isWinnerB = item.winner_slug === productB.slug;
+            const winnerLabel = isWinnerA
+              ? productA.name
+              : isWinnerB
+                ? productB.name
+                : "Empate técnico";
+
+            return (
+              <div
+                key={idx}
+                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-5"
+              >
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                    {item.profile}
+                  </p>
+                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Vencedor: {winnerLabel}</span>
+                  </div>
+                  <p className="mt-3 text-sm leading-relaxed text-slate-700">
+                    {item.reason}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Principais diferenças */}
+      {(verdict.key_differences?.length ?? 0) > 0 ? (
+        <section
+          aria-labelledby="principais-diferencas-heading"
+          className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+        >
+          <h2
+            id="principais-diferencas-heading"
+            className="text-xl font-bold text-slate-900 sm:text-2xl"
+          >
+            Principais diferenças na prática
+          </h2>
+          <ul className="mt-4 space-y-3">
+            {verdict.key_differences.map((diff, idx) => (
+              <li
+                key={idx}
+                className="flex items-start gap-3 rounded-xl bg-slate-50 p-3.5 text-sm leading-relaxed text-slate-800"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">
+                  {idx + 1}
+                </span>
+                <span>{diff}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function VerdictSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      aria-label="Gerando veredito comparativo por perfil de uso"
+      className="space-y-6"
+    >
+      <div className="rounded-3xl border border-brand-200 bg-brand-50/60 p-6 sm:p-8">
+        <div className="flex items-center gap-2 text-brand-700">
+          <Sparkles className="h-5 w-5 animate-pulse" aria-hidden="true" />
+          <p className="text-base font-bold">
+            Gerando veredito por perfil de uso (apenas no 1º acesso)...
+          </p>
+        </div>
+        <div className="mt-4 space-y-2.5">
+          <div className="h-4 w-full animate-pulse rounded bg-brand-200/70" />
+          <div className="h-4 w-5/6 animate-pulse rounded bg-brand-200/70" />
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-32 animate-pulse rounded-2xl border border-slate-200 bg-slate-100"
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Lazy Generation via Streaming:
+ * Só roda quando o par ainda não existe em `comparisons`.
+ * O restante da página (H1, cards e tabela comparativa) já chegou no navegador.
+ */
+async function LazyVerdictStream({
+  canonicalSlug,
+  productA,
+  productB,
+}: {
+  canonicalSlug: string;
+  productA: Product;
+  productB: Product;
+}) {
+  try {
+    const aiVerdict = await generateComparisonAiVerdict(productA, productB);
+
+    await saveComparisonVerdict({
+      slug: canonicalSlug,
+      productA,
+      productB,
+      aiVerdict,
+    });
+
+    return (
+      <VerdictContent
+        verdict={aiVerdict}
+        productA={productA}
+        productB={productB}
+      />
+    );
+  } catch (err) {
+    console.error(
+      "[Comparação] Erro ao gerar veredito sob demanda:",
+      err instanceof Error ? err.message : err
+    );
+    return (
+      <section className="rounded-3xl border border-amber-200 bg-amber-50/70 p-6 text-sm text-amber-950">
+        <p className="font-bold">
+          Veredito por perfil temporariamente indisponível
+        </p>
+        <p className="mt-1 leading-relaxed">
+          Enquanto nossa IA recarrega a cota, você já pode conferir todos os
+          detalhes e diferenças na tabela comparativa lado a lado abaixo.
+        </p>
+      </section>
+    );
+  }
+}
+
 export default async function ComparePage({ params }: ComparePageProps) {
   const { slug } = await params;
   const parsed = parseComparisonSlug(slug);
@@ -202,18 +384,25 @@ export default async function ComparePage({ params }: ComparePageProps) {
     permanentRedirect(`/comparar/${parsed.canonicalSlug}`);
   }
 
-  const comparison = await resolveOrGenerateComparison(
-    parsed.canonicalSlug,
-    parsed.sortedSlugA,
-    parsed.sortedSlugB
-  );
+  const existing = await getCachedComparison(parsed.canonicalSlug);
 
-  if (!comparison) {
-    notFound();
+  let productA: Product;
+  let productB: Product;
+
+  if (existing) {
+    productA = existing.product_a;
+    productB = existing.product_b;
+  } else {
+    const pair = await getCachedProductsPair(
+      parsed.sortedSlugA,
+      parsed.sortedSlugB
+    );
+    if (!pair.productA || !pair.productB) {
+      notFound();
+    }
+    productA = pair.productA;
+    productB = pair.productB;
   }
-
-  const { product_a: productA, product_b: productB, ai_verdict: verdict } =
-    comparison;
 
   const maxSpecsRows = Math.max(
     productA.ai_profile?.translated_specs?.length ?? 0,
@@ -261,110 +450,28 @@ export default async function ComparePage({ params }: ComparePageProps) {
 
       {/* Cards dos dois produtos */}
       <section className="grid gap-6 md:grid-cols-2">
-        <ProductHeaderCard product={productA} badge="Opção A" />
+        <ProductHeaderCard product={productA} badge="Opção A" priority />
         <ProductHeaderCard product={productB} badge="Opção B" />
       </section>
 
       <AdSlot variant="leaderboard" />
 
-      {/* Decisão Rápida */}
-      <section
-        aria-labelledby="decisao-rapida-heading"
-        className="rounded-3xl border border-brand-200 bg-brand-50/70 p-6 sm:p-8"
-      >
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-5 w-5 text-brand-600" aria-hidden="true" />
-          <h2
-            id="decisao-rapida-heading"
-            className="text-lg font-bold text-slate-900 sm:text-xl"
-          >
-            Resumo da decisão
-          </h2>
-        </div>
-        <p className="mt-3 text-base leading-relaxed text-slate-800">
-          {verdict?.quick_decision}
-        </p>
-      </section>
-
-      {/* Veredito por Perfil de Uso */}
-      <section
-        aria-labelledby="veredito-perfil-heading"
-        className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
-      >
-        <div className="flex items-center gap-2.5">
-          <Trophy className="h-6 w-6 text-amber-500" aria-hidden="true" />
-          <h2
-            id="veredito-perfil-heading"
-            className="text-xl font-bold text-slate-900 sm:text-2xl"
-          >
-            Veredito por Perfil de Uso
-          </h2>
-        </div>
-        <p className="mt-1.5 text-sm text-slate-600">
-          Encontre o cenário mais parecido com o seu para descobrir o vencedor
-          imediato.
-        </p>
-
-        <div className="mt-6 grid gap-4 md:grid-cols-2">
-          {(verdict?.winners_by_profile ?? []).map((item, idx) => {
-            const isWinnerA = item.winner_slug === productA.slug;
-            const isWinnerB = item.winner_slug === productB.slug;
-            const winnerLabel = isWinnerA
-              ? productA.name
-              : isWinnerB
-                ? productB.name
-                : "Empate técnico";
-
-            return (
-              <div
-                key={idx}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-5"
-              >
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                    {item.profile}
-                  </p>
-                  <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Vencedor: {winnerLabel}</span>
-                  </div>
-                  <p className="mt-3 text-sm leading-relaxed text-slate-700">
-                    {item.reason}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Principais diferenças */}
-      {(verdict?.key_differences?.length ?? 0) > 0 ? (
-        <section
-          aria-labelledby="principais-diferencas-heading"
-          className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
-        >
-          <h2
-            id="principais-diferencas-heading"
-            className="text-xl font-bold text-slate-900 sm:text-2xl"
-          >
-            Principais diferenças na prática
-          </h2>
-          <ul className="mt-4 space-y-3">
-            {verdict.key_differences.map((diff, idx) => (
-              <li
-                key={idx}
-                className="flex items-start gap-3 rounded-xl bg-slate-50 p-3.5 text-sm leading-relaxed text-slate-800"
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">
-                  {idx + 1}
-                </span>
-                <span>{diff}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      {/* Veredito: instantâneo se já salvo no Supabase; streaming via Suspense se inédito */}
+      {existing ? (
+        <VerdictContent
+          verdict={existing.ai_verdict}
+          productA={productA}
+          productB={productB}
+        />
+      ) : (
+        <Suspense fallback={<VerdictSkeleton />}>
+          <LazyVerdictStream
+            canonicalSlug={parsed.canonicalSlug}
+            productA={productA}
+            productB={productB}
+          />
+        </Suspense>
+      )}
 
       <AdSlot variant="in-article" />
 
@@ -397,7 +504,7 @@ export default async function ComparePage({ params }: ComparePageProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {/* Marca & Disponibilidade */}
+              {/* Marca */}
               <tr>
                 <td className="px-5 py-3.5">
                   <span className="block text-xs font-semibold uppercase text-slate-400">

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
@@ -18,6 +19,7 @@ import {
 import { AdSlot } from "@/components/AdSlot";
 import { ProductJsonLd } from "@/components/ProductJsonLd";
 import {
+  getAllSlugsForSitemap,
   getProductBySlug,
   getRelatedProductsInCategory,
 } from "@/lib/supabase/queries";
@@ -32,6 +34,17 @@ import {
 // Cache ISR de 24 horas para reduzir consultas ao Supabase e maximizar velocidade
 export const revalidate = 86400;
 
+const getCachedProduct = cache(async (slug: string) => {
+  return getProductBySlug(slug);
+});
+
+export async function generateStaticParams() {
+  const { products } = await getAllSlugsForSitemap();
+  return products.map((product) => ({
+    slug: product.slug,
+  }));
+}
+
 interface ProductPageProps {
   params: Promise<{ slug: string }>;
 }
@@ -40,7 +53,7 @@ export async function generateMetadata({
   params,
 }: ProductPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const product = await getProductBySlug(slug);
+  const product = await getCachedProduct(slug);
 
   if (!product) {
     return {
@@ -74,7 +87,7 @@ export async function generateMetadata({
 
 export default async function ProductPage({ params }: ProductPageProps) {
   const { slug } = await params;
-  const product = await getProductBySlug(slug);
+  const product = await getCachedProduct(slug);
 
   if (!product) {
     notFound();
