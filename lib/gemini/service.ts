@@ -21,11 +21,6 @@ import type {
 type AiProviderId = "gemini" | OpenAiCompatProviderId;
 
 const DEFAULT_GEMINI_MODEL = "gemini-4-neon";
-const GEMINI_FALLBACK_MODELS = [
-  "gemini-4-neon",
-  "gemini-2.5-flash",
-  "gemini-2.5-pro",
-];
 const DEFAULT_PROVIDER_ORDER: AiProviderId[] = [
   "openrouter",
   "groq",
@@ -210,52 +205,40 @@ async function generateStructuredJsonWithFallback<T>(options: {
 
     for (const providerId of queue) {
       if (providerId === "gemini") {
-        const geminiModels = Array.from(
-          new Set([getGeminiModel(), ...GEMINI_FALLBACK_MODELS])
-        );
-        const ai = getGeminiClient();
-        let lastGeminiErr = "Gemini falhou";
-        let allPermissionErrors = true;
+        const model = getGeminiModel();
+        try {
+          const ai = getGeminiClient();
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model,
+              contents: options.prompt,
+              config: {
+                responseMimeType: "application/json",
+                responseSchema: options.geminiSchema,
+                temperature: options.temperature ?? 0.35,
+              },
+            }),
+            GEMINI_TIMEOUT_MS,
+            `Gemini (${model})`
+          );
 
-        for (const model of geminiModels) {
-          try {
-            const response = await withTimeout(
-              ai.models.generateContent({
-                model,
-                contents: options.prompt,
-                config: {
-                  responseMimeType: "application/json",
-                  responseSchema: options.geminiSchema,
-                  temperature: options.temperature ?? 0.35,
-                },
-              }),
-              GEMINI_TIMEOUT_MS,
-              `Gemini (${model})`
-            );
-
-            if (!response.text) {
-              throw new Error(
-                `Gemini (${model}) retornou resposta vazia para ${options.taskLabel}.`
-              );
-            }
-
-            return JSON.parse(response.text) as T;
-          } catch (err) {
-            const errMsg = err instanceof Error ? err.message : String(err);
-            lastGeminiErr = `${model}: ${errMsg}`;
-            if (!shouldTripGeminiCooldown(errMsg)) {
-              allPermissionErrors = false;
-            }
-            console.warn(
-              `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}.`
+          if (!response.text) {
+            throw new Error(
+              `Gemini (${model}) retornou resposta vazia para ${options.taskLabel}.`
             );
           }
-        }
 
-        if (allPermissionErrors) {
-          geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+          return JSON.parse(response.text) as T;
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          if (shouldTripGeminiCooldown(errMsg)) {
+            geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+          }
+          console.warn(
+            `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}.`
+          );
+          errors.push(`Gemini (${model}): ${errMsg}`);
         }
-        errors.push(`Gemini: ${lastGeminiErr}`);
         continue;
       }
 

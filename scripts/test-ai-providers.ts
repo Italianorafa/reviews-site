@@ -32,52 +32,43 @@ async function testGemini() {
     return;
   }
 
+  const start = Date.now();
   const isVertexExpress = apiKey.startsWith("AQ.");
-  const candidateModels = Array.from(
-    new Set([
-      process.env.GEMINI_MODEL?.trim() || "gemini-4-neon",
-      "gemini-4-neon",
-      "gemini-2.5-flash",
-      "gemini-2.5-pro",
-    ])
-  );
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-4-neon";
 
   const ai = isVertexExpress
     ? new GoogleGenAI({ vertexai: true, apiKey })
     : new GoogleGenAI({ apiKey });
 
-  let lastErr = "";
-  for (const model of candidateModels) {
-    const start = Date.now();
-    try {
-      const res = await ai.models.generateContent({
-        model,
-        contents: testPrompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              status: { type: Type.STRING },
-              provider_ok: { type: Type.BOOLEAN },
-            },
-            required: ["status", "provider_ok"],
+  try {
+    const res = await ai.models.generateContent({
+      model,
+      contents: testPrompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            status: { type: Type.STRING },
+            provider_ok: { type: Type.BOOLEAN },
           },
+          required: ["status", "provider_ok"],
         },
-      });
+      },
+    });
 
-      console.log(
-        `  [Gemini]     OK (${Date.now() - start}ms) | modelo=${model} | modo=${
-          isVertexExpress ? "vertex-express" : "ai-studio"
-        } | resp=${res.text?.slice(0, 60)}`
-      );
-      return;
-    } catch (err) {
-      lastErr = `${model}: ${err instanceof Error ? err.message : String(err)}`;
-    }
+    console.log(
+      `  [Gemini]     OK (${Date.now() - start}ms) | modelo=${model} | modo=${
+        isVertexExpress ? "vertex-express" : "ai-studio"
+      } | resp=${res.text?.slice(0, 60)}`
+    );
+  } catch (err) {
+    console.log(
+      `  [Gemini]     FALHOU (${Date.now() - start}ms) | modelo=${model} | modo=${
+        isVertexExpress ? "vertex-express" : "ai-studio"
+      } | ${err instanceof Error ? err.message : String(err)}`
+    );
   }
-
-  console.log(`  [Gemini]     FALHOU | ${lastErr}`);
 }
 
 async function testOpenAiCompat(id: OpenAiCompatProviderId) {
