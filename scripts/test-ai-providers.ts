@@ -106,6 +106,7 @@ async function main() {
   console.log("==================================================");
   console.log("DIAGNÓSTICO DOS PROVEDORES DE IA (.env.local)");
   console.log("==================================================");
+  await testOpenAiCompat("github");
   await testOpenAiCompat("openrouter");
   await testOpenAiCompat("groq");
   await testGemini();

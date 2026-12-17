@@ -4,7 +4,7 @@ export interface JsonSchemaDefinition {
   required: string[];
 }
 
-export type OpenAiCompatProviderId = "mistral" | "openrouter" | "groq";
+export type OpenAiCompatProviderId = "github" | "mistral" | "openrouter" | "groq";
 
 interface ProviderSpec {
   id: OpenAiCompatProviderId;
@@ -41,6 +41,22 @@ interface OpenAiCompatModelsResponse {
 }
 
 const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
+  github: {
+    id: "github",
+    label: "GitHub",
+    apiKeyEnv: "GITHUB_MODELS_TOKEN",
+    modelEnv: "GITHUB_MODELS_MODEL",
+    defaultModel: "openai/gpt-4.1-mini",
+    fallbackModels: [
+      "openai/gpt-4.1-mini",
+      "openai/gpt-4o-mini",
+      "meta/llama-3.3-70b-instruct",
+    ],
+    chatUrl: "https://models.github.ai/inference/chat/completions",
+    modelsUrl: "https://models.github.ai/inference/models",
+    nonChatPattern: /embed|whisper|tts|guard|moderation|rerank|cohere-embed/i,
+    sendJsonResponseFormat: true,
+  },
   mistral: {
     id: "mistral",
     label: "Mistral",
@@ -249,11 +265,13 @@ async function discoverActiveModels(
     });
     if (!response.ok) return [];
 
-    const payload = (await response
-      .json()
-      .catch(() => ({}))) as OpenAiCompatModelsResponse;
+    const payload = (await response.json().catch(() => ({}))) as
+      | OpenAiCompatModelsResponse
+      | Array<{ id?: string; active?: boolean }>;
 
-    const ids = (payload.data ?? [])
+    const rawList = Array.isArray(payload) ? payload : (payload.data ?? []);
+
+    const ids = rawList
       .filter((m) => {
         if (!m.id || m.active === false) return false;
         if (spec.nonChatPattern.test(m.id)) return false;
@@ -267,6 +285,8 @@ async function discoverActiveModels(
     const scoreModel = (id: string): number => {
       const lower = id.toLowerCase();
       if (lower === "openrouter/free") return 110;
+      if (lower.includes("gpt-4.1-mini")) return 105;
+      if (lower.includes("gpt-4o-mini")) return 102;
       if (lower.includes("gpt-oss-120b")) return 100;
       if (lower.includes("mistral-small-latest")) return 98;
       if (lower.includes("qwen3.8") || lower.includes("qwen-3")) return 94;
