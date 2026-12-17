@@ -24,8 +24,10 @@ interface OpenAiCompatChatResponse {
   choices?: Array<{
     message?: {
       content?: string | null;
+      reasoning_content?: string | null;
     };
   }>;
+  message?: string;
   error?: {
     message?: string;
     type?: string;
@@ -53,9 +55,9 @@ const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
       "meta/llama-3.3-70b-instruct",
     ],
     chatUrl: "https://models.github.ai/inference/chat/completions",
-    modelsUrl: "https://models.github.ai/inference/models",
+    modelsUrl: "https://models.github.ai/catalog/models",
     nonChatPattern: /embed|whisper|tts|guard|moderation|rerank|cohere-embed/i,
-    sendJsonResponseFormat: true,
+    sendJsonResponseFormat: false,
   },
   mistral: {
     id: "mistral",
@@ -355,6 +357,11 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
       process.env.NEXT_PUBLIC_SITE_NAME?.trim() || "ComparaTech";
   }
 
+  if (id === "github") {
+    headers.Accept = "application/vnd.github+json";
+    headers["X-GitHub-Api-Version"] = "2022-11-28";
+  }
+
   const tryModel = async (model: string): Promise<T | null> => {
     if (tried.has(model)) return null;
     tried.add(model);
@@ -381,29 +388,42 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
         body: JSON.stringify(requestBody),
       });
 
-      const payload = (await response
-        .json()
-        .catch(() => ({}))) as OpenAiCompatChatResponse;
+      const rawText = await response.text().catch(() => "");
+      let payload: OpenAiCompatChatResponse = {};
+      if (rawText) {
+        try {
+          payload = JSON.parse(rawText) as OpenAiCompatChatResponse;
+        } catch {
+          payload = {};
+        }
+      }
 
-      return { response, payload };
+      return { response, payload, rawText };
     };
 
-    let { response, payload } = await tryFetch(spec.sendJsonResponseFormat);
+    let { response, payload, rawText } = await tryFetch(
+      spec.sendJsonResponseFormat
+    );
 
     // Alguns modelos gratuitos não aceitam response_format: json_object (HTTP 400); tenta sem
     if (
       !response.ok &&
       response.status === 400 &&
       spec.sendJsonResponseFormat &&
-      /response_format|json_object|json mode/i.test(payload.error?.message || "")
+      /response_format|json_object|json mode/i.test(
+        payload.error?.message || payload.message || rawText
+      )
     ) {
-      ({ response, payload } = await tryFetch(false));
+      ({ response, payload, rawText } = await tryFetch(false));
     }
 
     if (!response.ok) {
       const errMsg =
-        payload.error?.message || `HTTP ${response.status} em ${spec.label}`;
-      lastError = `${spec.label} (${model}): ${errMsg}`;
+        payload.error?.message ||
+        payload.message ||
+        rawText.slice(0, 220).trim() ||
+        `HTTP ${response.status} em ${spec.label}`;
+      lastError = `${spec.label} (${model}): HTTP ${response.status} — ${errMsg}`;
 
       if (isAuthOrBillingError(response.status, errMsg)) {
         // 401/402/403 (chave inválida ou exige plano pago): desativa o provedor por 30 min
@@ -415,7 +435,7 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
         isModelUnavailableError(response.status, payload.error?.code, errMsg)
       ) {
         console.warn(
-          `[${spec.label}] Modelo "${model}" indisponível. Tentando próximo...`
+          `[${spec.label}] Modelo "${model}" indisponível (${errMsg}). Tentando próximo...`
         );
         return null;
       }
@@ -436,13 +456,20 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
       }
 
       // Erros específicos do modelo (ex.: 400/502/503) tentam o próximo modelo antes de desistir
-      console.warn(`[${spec.label}] Erro em "${model}" (${errMsg}). Tentando próximo...`);
+      console.warn(
+        `[${spec.label}] Erro em "${model}" (${errMsg}). Tentando próximo...`
+      );
       return null;
     }
 
-    const content = payload.choices?.[0]?.message?.content;
+    const content =
+      payload.choices?.[0]?.message?.content ||
+      payload.choices?.[0]?.message?.reasoning_content;
     if (!content || !content.trim()) {
-      lastError = `${spec.label} (${model}) retornou resposta vazia.`;
+      const snippet = rawText.slice(0, 200).replace(/\s+/g, " ").trim();
+      lastError = `${spec.label} (${model}) retornou resposta vazia (HTTP ${response.status}${
+        snippet ? `: ${snippet}` : ""
+      }).`;
       return null;
     }
 
