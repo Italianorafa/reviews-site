@@ -22,9 +22,9 @@ type AiProviderId = "gemini" | OpenAiCompatProviderId;
 
 const DEFAULT_GEMINI_MODEL = "gemini-4-neon";
 const DEFAULT_PROVIDER_ORDER: AiProviderId[] = [
-  "github",
   "openrouter",
   "groq",
+  "nvidia",
   "gemini",
   "mistral",
 ];
@@ -40,7 +40,7 @@ function hasGeminiApiKey(): boolean {
 function getConfiguredProviderOrder(): AiProviderId[] {
   const rawOrder = process.env.AI_PROVIDER_ORDER?.trim();
   const validIds = new Set<AiProviderId>([
-    "github",
+    "nvidia",
     "mistral",
     "openrouter",
     "groq",
@@ -167,7 +167,7 @@ async function generateStructuredJsonWithFallback<T>(options: {
 
   if (configuredProviders.length === 0) {
     throw new Error(
-      "Nenhuma chave de IA configurada. Defina pelo menos uma entre GITHUB_MODELS_TOKEN, OPENROUTER_API_KEY, GROQ_API_KEY, GEMINI_API_KEY ou MISTRAL_API_KEY no .env.local."
+      "Nenhuma chave de IA configurada. Defina pelo menos uma entre OPENROUTER_API_KEY, GROQ_API_KEY, NVIDIA_API_KEY, GEMINI_API_KEY ou MISTRAL_API_KEY no .env.local."
     );
   }
 

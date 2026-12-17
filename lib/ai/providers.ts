@@ -4,7 +4,7 @@ export interface JsonSchemaDefinition {
   required: string[];
 }
 
-export type OpenAiCompatProviderId = "github" | "mistral" | "openrouter" | "groq";
+export type OpenAiCompatProviderId = "nvidia" | "mistral" | "openrouter" | "groq";
 
 interface ProviderSpec {
   id: OpenAiCompatProviderId;
@@ -43,20 +43,21 @@ interface OpenAiCompatModelsResponse {
 }
 
 const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
-  github: {
-    id: "github",
-    label: "GitHub",
-    apiKeyEnv: "GITHUB_MODELS_TOKEN",
-    modelEnv: "GITHUB_MODELS_MODEL",
-    defaultModel: "openai/gpt-4.1-mini",
+  nvidia: {
+    id: "nvidia",
+    label: "NVIDIA",
+    apiKeyEnv: "NVIDIA_API_KEY",
+    modelEnv: "NVIDIA_MODEL",
+    defaultModel: "meta/llama-3.3-70b-instruct",
     fallbackModels: [
-      "openai/gpt-4.1-mini",
-      "openai/gpt-4o-mini",
       "meta/llama-3.3-70b-instruct",
+      "nvidia/llama-3.3-nemotron-super-49b-v1",
+      "qwen/qwen2.5-72b-instruct",
     ],
-    chatUrl: "https://models.github.ai/inference/chat/completions",
-    modelsUrl: "https://models.github.ai/catalog/models",
-    nonChatPattern: /embed|whisper|tts|guard|moderation|rerank|cohere-embed/i,
+    chatUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
+    modelsUrl: "https://integrate.api.nvidia.com/v1/models",
+    nonChatPattern:
+      /embed|whisper|tts|guard|moderation|rerank|parse|vision|kosmos|vila|neva|deplot|clip|sdxl|flux|cosmos/i,
     sendJsonResponseFormat: false,
   },
   mistral: {
@@ -355,11 +356,6 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
       process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000";
     headers["X-Title"] =
       process.env.NEXT_PUBLIC_SITE_NAME?.trim() || "ComparaTech";
-  }
-
-  if (id === "github") {
-    headers.Accept = "application/vnd.github+json";
-    headers["X-GitHub-Api-Version"] = "2022-11-28";
   }
 
   const tryModel = async (model: string): Promise<T | null> => {
