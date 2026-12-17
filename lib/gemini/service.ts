@@ -17,21 +17,11 @@ import type {
   SpecsRaw,
 } from "@/types/database";
 
-const DEFAULT_PROVIDER_ORDER: OpenAiCompatProviderId[] = [
-  "nvidia",
-  "openrouter",
-  "groq",
-  "sambanova",
-];
+const DEFAULT_PROVIDER_ORDER: OpenAiCompatProviderId[] = ["nvidia", "groq"];
 
 function getConfiguredProviderOrder(): OpenAiCompatProviderId[] {
   const rawOrder = process.env.AI_PROVIDER_ORDER?.trim();
-  const validIds = new Set<OpenAiCompatProviderId>([
-    "nvidia",
-    "openrouter",
-    "groq",
-    "sambanova",
-  ]);
+  const validIds = new Set<OpenAiCompatProviderId>(["nvidia", "groq"]);
 
   if (rawOrder) {
     const parsed = rawOrder
@@ -69,7 +59,7 @@ async function generateStructuredJsonWithFallback<T>(options: {
 
   if (configuredProviders.length === 0) {
     throw new Error(
-      "Nenhuma chave de IA configurada. Defina pelo menos uma entre NVIDIA_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY ou SAMBANOVA_API_KEY no .env.local."
+      "Nenhuma chave de IA configurada. Defina NVIDIA_API_KEY e/ou GROQ_API_KEY no .env.local."
     );
   }
 

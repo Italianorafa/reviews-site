@@ -4,23 +4,19 @@ export interface JsonSchemaDefinition {
   required: string[];
 }
 
-export type OpenAiCompatProviderId =
-  | "nvidia"
-  | "openrouter"
-  | "groq"
-  | "sambanova";
+export type OpenAiCompatProviderId = "nvidia" | "groq";
 
 interface ProviderSpec {
   id: OpenAiCompatProviderId;
   label: string;
   apiKeyEnv: string;
   modelEnv: string;
+  modelsListEnv: string;
   defaultModel: string;
   fallbackModels: string[];
   chatUrl: string;
   modelsUrl: string;
   nonChatPattern: RegExp;
-  onlyFreeModels?: boolean;
   sendJsonResponseFormat: boolean;
 }
 
@@ -52,11 +48,13 @@ const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
     label: "NVIDIA",
     apiKeyEnv: "NVIDIA_API_KEY",
     modelEnv: "NVIDIA_MODEL",
+    modelsListEnv: "NVIDIA_MODELS",
     defaultModel: "meta/llama-3.3-70b-instruct",
     fallbackModels: [
       "meta/llama-3.3-70b-instruct",
       "nvidia/llama-3.3-nemotron-super-49b-v1",
       "qwen/qwen2.5-72b-instruct",
+      "meta/llama-3.1-70b-instruct",
     ],
     chatUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     modelsUrl: "https://integrate.api.nvidia.com/v1/models",
@@ -64,50 +62,20 @@ const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
       /embed|whisper|tts|guard|moderation|rerank|parse|vision|kosmos|vila|neva|deplot|clip|sdxl|flux|cosmos/i,
     sendJsonResponseFormat: false,
   },
-  sambanova: {
-    id: "sambanova",
-    label: "SambaNova",
-    apiKeyEnv: "SAMBANOVA_API_KEY",
-    modelEnv: "SAMBANOVA_MODEL",
-    defaultModel: "Meta-Llama-3.3-70B-Instruct",
-    fallbackModels: [
-      "Meta-Llama-3.3-70B-Instruct",
-      "Qwen3-32B",
-      "DeepSeek-V3-0324",
-    ],
-    chatUrl: "https://api.sambanova.ai/v1/chat/completions",
-    modelsUrl: "https://api.sambanova.ai/v1/models",
-    nonChatPattern: /embed|whisper|tts|guard|moderation|rerank|audio/i,
-    sendJsonResponseFormat: false,
-  },
-  openrouter: {
-    id: "openrouter",
-    label: "OpenRouter",
-    apiKeyEnv: "OPENROUTER_API_KEY",
-    modelEnv: "OPENROUTER_MODEL",
-    defaultModel: "openrouter/free",
-    fallbackModels: [
-      "openrouter/free",
-      "meta-llama/llama-3.3-70b-instruct:free",
-      "mistralai/mistral-small-3.1-24b-instruct:free",
-    ],
-    chatUrl: "https://openrouter.ai/api/v1/chat/completions",
-    modelsUrl: "https://openrouter.ai/api/v1/models",
-    nonChatPattern: /embed|whisper|tts|guard|moderation|vl-7b|vision/i,
-    onlyFreeModels: true,
-    // Nem todo modelo gratuito roteado pelo openrouter/free aceita response_format; o prompt já força JSON puro
-    sendJsonResponseFormat: false,
-  },
   groq: {
     id: "groq",
     label: "Groq",
     apiKeyEnv: "GROQ_API_KEY",
     modelEnv: "GROQ_MODEL",
+    modelsListEnv: "GROQ_MODELS",
     defaultModel: "openai/gpt-oss-120b",
     fallbackModels: [
       "openai/gpt-oss-120b",
       "qwen/qwen3.8-27b",
       "openai/gpt-oss-20b",
+      "meta-llama/llama-4-scout-17b-16e-instruct",
+      "meta-llama/llama-4-maverick-17b-128e-instruct",
+      "llama-3.1-8b-instant",
     ],
     chatUrl: "https://api.groq.com/openai/v1/chat/completions",
     modelsUrl: "https://api.groq.com/openai/v1/models",
@@ -122,6 +90,19 @@ const REQUEST_TIMEOUT_MS = 35000;
 const resolvedModelByProvider = new Map<OpenAiCompatProviderId, string>();
 const discoveredModelsByProvider = new Map<OpenAiCompatProviderId, string[]>();
 const providerCooldownUntil = new Map<OpenAiCompatProviderId, number>();
+// Cooldown individual por modelo (chave `${providerId}:${model}`) para rotacionar
+// instantaneamente entre modelos da Groq/NVIDIA quando um deles bate 429
+const modelCooldownUntil = new Map<string, number>();
+const unavailableModels = new Set<string>();
+
+function modelKey(id: OpenAiCompatProviderId, model: string): string {
+  return `${id}:${model}`;
+}
+
+function isModelInCooldown(id: OpenAiCompatProviderId, model: string): boolean {
+  const until = modelCooldownUntil.get(modelKey(id, model)) ?? 0;
+  return Date.now() < until;
+}
 
 export function hasOpenAiCompatProviderKey(id: OpenAiCompatProviderId): boolean {
   const spec = PROVIDER_SPECS[id];
@@ -155,6 +136,25 @@ export function getProviderCooldownRemainingMs(
 ): number {
   const until = providerCooldownUntil.get(id) ?? 0;
   return Math.max(0, until - Date.now());
+}
+
+function getConfiguredCandidateModels(spec: ProviderSpec): string[] {
+  const primary = process.env[spec.modelEnv]?.trim();
+  const extraRaw = process.env[spec.modelsListEnv]?.trim();
+  const extraList = extraRaw
+    ? extraRaw
+        .split(",")
+        .map((m) => m.trim())
+        .filter(Boolean)
+    : [];
+
+  return Array.from(
+    new Set(
+      [primary, ...extraList, spec.defaultModel, ...spec.fallbackModels].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
 }
 
 function parseJsonResponse<T>(
@@ -211,8 +211,8 @@ function isRateLimitError(
     text.includes("too many requests") ||
     text.includes("tokens per minute") ||
     text.includes("requests per minute") ||
-    text.includes("capacity exceeded") ||
-    text.includes("temporarily rate-limited")
+    text.includes("tokens per day") ||
+    text.includes("capacity exceeded")
   );
 }
 
@@ -251,7 +251,16 @@ function parseRetryAfterMs(
     }
   }
 
-  return 20000;
+  return 25000;
+}
+
+export async function listActiveProviderModels(
+  id: OpenAiCompatProviderId
+): Promise<string[]> {
+  const spec = PROVIDER_SPECS[id];
+  const apiKey = process.env[spec.apiKeyEnv]?.trim();
+  if (!apiKey) return [];
+  return discoverActiveModels(spec, apiKey);
 }
 
 async function discoverActiveModels(
@@ -280,26 +289,22 @@ async function discoverActiveModels(
     const ids = rawList
       .filter((m) => {
         if (!m.id || m.active === false) return false;
-        if (spec.nonChatPattern.test(m.id)) return false;
-        if (spec.onlyFreeModels) {
-          return m.id === "openrouter/free" || m.id.endsWith(":free");
-        }
-        return true;
+        return !spec.nonChatPattern.test(m.id);
       })
       .map((m) => m.id as string);
 
     const scoreModel = (id: string): number => {
       const lower = id.toLowerCase();
-      if (lower === "openrouter/free") return 110;
-      if (lower.includes("gpt-4.1-mini")) return 105;
-      if (lower.includes("gpt-4o-mini")) return 102;
       if (lower.includes("gpt-oss-120b")) return 100;
-      if (lower.includes("mistral-small-latest")) return 98;
-      if (lower.includes("qwen3.8") || lower.includes("qwen-3")) return 94;
-      if (lower.includes("qwen")) return 85;
-      if (lower.includes("llama-4") || lower.includes("70b")) return 80;
-      if (lower.includes("gpt-oss-20b")) return 75;
-      if (lower.includes("small") || lower.includes("nemo")) return 70;
+      if (lower.includes("qwen3.8") || lower.includes("qwen-3")) return 96;
+      if (lower.includes("llama-4-maverick")) return 94;
+      if (lower.includes("llama-4-scout")) return 92;
+      if (lower.includes("llama-3.3-70b")) return 90;
+      if (lower.includes("nemotron")) return 86;
+      if (lower.includes("qwen")) return 84;
+      if (lower.includes("gpt-oss-20b")) return 80;
+      if (lower.includes("70b") || lower.includes("72b")) return 76;
+      if (lower.includes("8b-instant")) return 72;
       return 50;
     };
 
@@ -312,9 +317,10 @@ async function discoverActiveModels(
 }
 
 /**
- * Executa geração estruturada em JSON em provedores compatíveis com OpenAI
- * (Mistral, OpenRouter :free e Groq), com timeout, descoberta automática de
- * modelos e cooldown independente em caso de rate limit (429) ou erro de chave.
+ * Executa geração estruturada em JSON na NVIDIA Build ou na Groq, com:
+ * - Pool multi-modelo + descoberta automática de todos os modelos ativos
+ * - Cooldown INDIVIDUAL por modelo no rate limit (429): se um modelo da Groq
+ *   atingir o limite, pula imediatamente para os outros modelos da Groq com cota livre!
  */
 export async function generateStructuredWithOpenAiCompatProvider<T>(
   id: OpenAiCompatProviderId,
@@ -342,27 +348,32 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
   const maxTokens = options.maxTokens ?? 2048;
 
   const tried = new Set<string>();
-  const candidates = Array.from(
-    new Set([getOpenAiCompatProviderModel(id), ...spec.fallbackModels])
-  );
+  const baseCandidates = getConfiguredCandidateModels(spec);
 
   let lastError = `Nenhum modelo disponível em ${spec.label}.`;
-  let rateLimitedRetryMs: number | null = null;
+  let shortestRateLimitMs: number | null = null;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${apiKey}`,
   };
 
-  if (id === "openrouter") {
-    headers["HTTP-Referer"] =
-      process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000";
-    headers["X-Title"] =
-      process.env.NEXT_PUBLIC_SITE_NAME?.trim() || "ComparaTech";
-  }
-
   const tryModel = async (model: string): Promise<T | null> => {
-    if (tried.has(model)) return null;
+    const key = modelKey(id, model);
+    if (tried.has(model) || unavailableModels.has(key)) return null;
+
+    if (isModelInCooldown(id, model)) {
+      const remaining = Math.max(
+        0,
+        (modelCooldownUntil.get(key) ?? 0) - Date.now()
+      );
+      shortestRateLimitMs =
+        shortestRateLimitMs === null
+          ? remaining
+          : Math.min(shortestRateLimitMs, remaining);
+      return null;
+    }
+
     tried.add(model);
 
     const tryFetch = async (withJsonFormat: boolean) => {
@@ -404,7 +415,6 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
       spec.sendJsonResponseFormat
     );
 
-    // Alguns modelos gratuitos não aceitam response_format: json_object (HTTP 400); tenta sem
     if (
       !response.ok &&
       response.status === 400 &&
@@ -425,7 +435,6 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
       lastError = `${spec.label} (${model}): HTTP ${response.status} — ${errMsg}`;
 
       if (isAuthOrBillingError(response.status, errMsg)) {
-        // 401/402/403 (chave inválida ou exige plano pago): desativa o provedor por 30 min
         providerCooldownUntil.set(id, Date.now() + 30 * 60 * 1000);
         throw new Error(lastError);
       }
@@ -433,8 +442,9 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
       if (
         isModelUnavailableError(response.status, payload.error?.code, errMsg)
       ) {
+        unavailableModels.add(key);
         console.warn(
-          `[${spec.label}] Modelo "${model}" indisponível (${errMsg}). Tentando próximo...`
+          `[${spec.label}] Modelo "${model}" indisponível. Pulando para próximo modelo...`
         );
         return null;
       }
@@ -444,19 +454,22 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
           response.headers.get("retry-after"),
           errMsg
         );
-        rateLimitedRetryMs =
-          rateLimitedRetryMs === null
+        // Coloca APENAS este modelo em cooldown e tenta imediatamente os outros modelos do mesmo provedor
+        modelCooldownUntil.set(key, Date.now() + retryMs);
+        shortestRateLimitMs =
+          shortestRateLimitMs === null
             ? retryMs
-            : Math.min(rateLimitedRetryMs, retryMs);
+            : Math.min(shortestRateLimitMs, retryMs);
         console.warn(
-          `[${spec.label}] Rate limit no modelo "${model}". Tentando próximo modelo/provedor...`
+          `[${spec.label}] Rate limit em "${model}" (cooldown ${Math.ceil(
+            retryMs / 1000
+          )}s). Rotacionando para outro modelo ${spec.label}...`
         );
         return null;
       }
 
-      // Erros específicos do modelo (ex.: 400/502/503) tentam o próximo modelo antes de desistir
       console.warn(
-        `[${spec.label}] Erro em "${model}" (${errMsg}). Tentando próximo...`
+        `[${spec.label}] Erro em "${model}" (${errMsg}). Tentando próximo modelo...`
       );
       return null;
     }
@@ -484,21 +497,25 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
     }
   };
 
-  for (const model of candidates) {
+  for (const model of baseCandidates) {
     const result = await tryModel(model);
     if (result !== null) return result;
   }
 
-  // Filtra modelos já tentados ANTES de fatiar para realmente experimentar novos modelos livres
+  // Descobre TODOS os outros modelos ativos na conta e testa os que ainda não estão em cooldown
   const discovered = await discoverActiveModels(spec, apiKey);
-  const untriedDiscovered = discovered.filter((model) => !tried.has(model));
-  for (const model of untriedDiscovered.slice(0, 8)) {
+  const untriedDiscovered = discovered.filter(
+    (model) => !tried.has(model) && !unavailableModels.has(modelKey(id, model))
+  );
+
+  for (const model of untriedDiscovered.slice(0, 12)) {
     const result = await tryModel(model);
     if (result !== null) return result;
   }
 
-  if (rateLimitedRetryMs !== null) {
-    providerCooldownUntil.set(id, Date.now() + rateLimitedRetryMs);
+  // Só coloca o provedor inteiro em cooldown se TODOS os modelos dele estiverem limitados
+  if (shortestRateLimitMs !== null && shortestRateLimitMs > 0) {
+    providerCooldownUntil.set(id, Date.now() + shortestRateLimitMs);
   }
 
   throw new Error(lastError);

@@ -5,6 +5,7 @@ import {
   getOpenAiCompatProviderLabel,
   getOpenAiCompatProviderModel,
   hasOpenAiCompatProviderKey,
+  listActiveProviderModels,
   type JsonSchemaDefinition,
   type OpenAiCompatProviderId,
 } from "../lib/ai/providers";
@@ -25,7 +26,7 @@ const testPrompt =
   'Responda apenas o JSON com status="ok" e provider_ok=true.';
 
 async function testProvider(id: OpenAiCompatProviderId) {
-  const label = getOpenAiCompatProviderLabel(id).padEnd(10, " ");
+  const label = getOpenAiCompatProviderLabel(id).padEnd(8, " ");
   if (!hasOpenAiCompatProviderKey(id)) {
     console.log(`  [${label}] NÃO CONFIGURADO`);
     return;
@@ -57,12 +58,18 @@ async function testProvider(id: OpenAiCompatProviderId) {
 
 async function main() {
   console.log("==================================================");
-  console.log("DIAGNÓSTICO DOS PROVEDORES DE IA (.env.local)");
+  console.log("DIAGNÓSTICO DOS PROVEDORES DE IA (NVIDIA + GROQ)");
   console.log("==================================================");
   await testProvider("nvidia");
-  await testProvider("openrouter");
   await testProvider("groq");
-  await testProvider("sambanova");
+
+  const groqModels = await listActiveProviderModels("groq");
+  if (groqModels.length > 0) {
+    console.log(
+      `\n  Pool de modelos de chat ativos na Groq (${groqModels.length} disponíveis para rotação):`
+    );
+    console.log(`  ${groqModels.slice(0, 12).join(", ")}`);
+  }
   console.log("==================================================");
 }
 
