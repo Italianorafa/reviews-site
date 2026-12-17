@@ -8,6 +8,30 @@
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-[#f8fafc] text-slate-900 antialiased selection:bg-brand-100 selection:text-brand-900;
   }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display tracking-tight;
+  }
+}
+
+.bg-grid-pattern {
+  background-image: radial-gradient(
+    rgba(99, 102, 241, 0.14) 1px,
+    transparent 1px
+  );
+  background-size: 20px 20px;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
