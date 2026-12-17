@@ -38,6 +38,10 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
      npm run ingest:batch -- data/products.example.json
      npm run ingest:batch -- data/products.example.csv
      ```
+   - **Sincronizar URLs de imagens (Wikimedia Commons grátis + fallback Serper, ~100 bytes no banco):**
+     ```bash
+     npm run images:sync
+     ```
    - **Pré-gerar comparações para SEO (TTFB instantâneo):**
      ```bash
      npm run comparisons:pregenerate
