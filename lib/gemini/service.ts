@@ -14,9 +14,36 @@ import type {
 } from "@/types/database";
 
 const DEFAULT_GEMINI_MODEL = "gemini-pro-latest";
+const GEMINI_COOLDOWN_MS = 10 * 60 * 1000;
+
+let geminiCooldownUntil = 0;
 
 function hasGeminiApiKey(): boolean {
   return Boolean(process.env.GEMINI_API_KEY?.trim());
+}
+
+function shouldSkipGemini(): boolean {
+  const primary = process.env.AI_PRIMARY_PROVIDER?.trim().toLowerCase();
+  if (primary === "groq" && hasGroqApiKey()) {
+    return true;
+  }
+  return Date.now() < geminiCooldownUntil && hasGroqApiKey();
+}
+
+function shouldTripGeminiCooldown(errMsg: string): boolean {
+  const lower = errMsg.toLowerCase();
+  return (
+    lower.includes("api_key") ||
+    lower.includes("api key") ||
+    lower.includes("unauthorized") ||
+    lower.includes("permission") ||
+    lower.includes("401") ||
+    lower.includes("403") ||
+    lower.includes("404") ||
+    lower.includes("not found") ||
+    lower.includes("quota") ||
+    lower.includes("429")
+  );
 }
 
 function getGeminiClient(): GoogleGenAI {
@@ -36,6 +63,7 @@ function getGeminiModel(): string {
 /**
  * Executa geração estruturada no Gemini (padrão: gemini-pro-latest) e, em caso
  * de falha (ou ausência de chave Gemini), aciona automaticamente a Groq (gratuita).
+ * Inclui circuit breaker em memória para não repetir timeouts/erros do Gemini em sequência.
  */
 async function generateStructuredJsonWithFallback<T>(options: {
   taskLabel: string;
@@ -43,10 +71,11 @@ async function generateStructuredJsonWithFallback<T>(options: {
   geminiSchema: Schema;
   jsonSchema: JsonSchemaDefinition;
   temperature?: number;
+  maxTokens?: number;
 }): Promise<T> {
   let geminiError: unknown = null;
 
-  if (hasGeminiApiKey()) {
+  if (hasGeminiApiKey() && !shouldSkipGemini()) {
     const model = getGeminiModel();
     try {
       const ai = getGeminiClient();
@@ -71,12 +100,15 @@ async function generateStructuredJsonWithFallback<T>(options: {
       geminiError = err;
       const errMsg = err instanceof Error ? err.message : String(err);
       if (hasGroqApiKey()) {
+        if (shouldTripGeminiCooldown(errMsg)) {
+          geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+        }
         console.warn(
           `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}. Acionando fallback Groq (${getGroqModel()})...`
         );
       }
     }
-  } else if (hasGroqApiKey()) {
+  } else if (!hasGeminiApiKey() && hasGroqApiKey()) {
     console.warn(
       `[AI] GEMINI_API_KEY não configurada. Usando fallback Groq (${getGroqModel()}) em ${options.taskLabel}...`
     );
@@ -87,6 +119,7 @@ async function generateStructuredJsonWithFallback<T>(options: {
       prompt: options.prompt,
       schema: options.jsonSchema,
       temperature: options.temperature ?? 0.35,
+      maxTokens: options.maxTokens,
     });
   }
 
@@ -400,6 +433,7 @@ Regras obrigatórias:
     geminiSchema: aiVerdictSchema,
     jsonSchema: aiVerdictJsonSchema,
     temperature: 0.35,
+    maxTokens: 1500,
   });
 
   const allowedSlugs = new Set([productA.slug, productB.slug, "empate"]);
@@ -518,7 +552,7 @@ export async function researchProductWithGemini(input: {
 }): Promise<ResearchedProductData> {
   let groundedNotes = "";
 
-  if (hasGeminiApiKey()) {
+  if (hasGeminiApiKey() && !shouldSkipGemini()) {
     const model = getGeminiModel();
     try {
       const ai = getGeminiClient();
@@ -534,9 +568,13 @@ export async function researchProductWithGemini(input: {
       });
       groundedNotes = searchResponse.text?.trim() || "";
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (hasGroqApiKey() && shouldTripGeminiCooldown(errMsg)) {
+        geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+      }
       console.warn(
         `[AI] Google Search Grounding no Gemini (${model}) indisponível; seguindo sem grounding:`,
-        err instanceof Error ? err.message : String(err)
+        errMsg
       );
     }
   }
