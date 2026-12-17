@@ -20,6 +20,36 @@
     "category": "smartphones"
   },
   {
+    "input": "Samsung Galaxy A15 5G 128GB",
+    "slug": "samsung-galaxy-a15-5g-128gb",
+    "category": "smartphones"
+  },
+  {
+    "input": "Samsung Galaxy S24 FE 128GB",
+    "slug": "samsung-galaxy-s24-fe-128gb",
+    "category": "smartphones"
+  },
+  {
+    "input": "Samsung Galaxy S24 Ultra 256GB",
+    "slug": "samsung-galaxy-s24-ultra-256gb",
+    "category": "smartphones"
+  },
+  {
+    "input": "Motorola Moto G54 5G 256GB",
+    "slug": "motorola-moto-g54-5g-256gb",
+    "category": "smartphones"
+  },
+  {
+    "input": "Xiaomi Poco X6 Pro 5G 256GB",
+    "slug": "xiaomi-poco-x6-pro-5g-256gb",
+    "category": "smartphones"
+  },
+  {
+    "input": "Apple iPhone 13 128GB",
+    "slug": "apple-iphone-13-128gb",
+    "category": "smartphones"
+  },
+  {
     "input": "Lenovo IdeaPad 1i Intel Core i5 8GB 512GB",
     "slug": "lenovo-ideapad-1i-intel-core-i5-8gb-512gb",
     "category": "notebooks"
@@ -32,6 +62,41 @@
   {
     "input": "Apple MacBook Air M2 13 Polegadas 256GB",
     "slug": "apple-macbook-air-m2-13-polegadas-256gb",
+    "category": "notebooks"
+  },
+  {
+    "input": "Samsung Galaxy Book4 Intel Core i5 8GB 256GB",
+    "slug": "samsung-galaxy-book4-intel-core-i5-8gb-256gb",
+    "category": "notebooks"
+  },
+  {
+    "input": "Dell Inspiron 15 3520 Intel Core i5 8GB 512GB",
+    "slug": "dell-inspiron-15-3520-intel-core-i5-8gb-512gb",
+    "category": "notebooks"
+  },
+  {
+    "input": "ASUS VivoBook 15 Intel Core i5 8GB 512GB",
+    "slug": "asus-vivobook-15-intel-core-i5-8gb-512gb",
+    "category": "notebooks"
+  },
+  {
+    "input": "Acer Nitro V15 Intel Core i5 RTX 3050 8GB 512GB",
+    "slug": "acer-nitro-v15-intel-core-i5-rtx-3050",
+    "category": "notebooks"
+  },
+  {
+    "input": "Lenovo LOQ Intel Core i5 RTX 2050 8GB 512GB",
+    "slug": "lenovo-loq-intel-core-i5-rtx-2050",
+    "category": "notebooks"
+  },
+  {
+    "input": "HP 256 G9 Intel Core i5 8GB 256GB",
+    "slug": "hp-256-g9-intel-core-i5-8gb-256gb",
+    "category": "notebooks"
+  },
+  {
+    "input": "Apple MacBook Air M3 13 Polegadas 256GB",
+    "slug": "apple-macbook-air-m3-13-polegadas-256gb",
     "category": "notebooks"
   },
   {
@@ -50,6 +115,41 @@
     "category": "fones-de-ouvido"
   },
   {
+    "input": "JBL Tune 720BT",
+    "slug": "jbl-tune-720bt",
+    "category": "fones-de-ouvido"
+  },
+  {
+    "input": "QCY T13 ANC",
+    "slug": "qcy-t13-anc",
+    "category": "fones-de-ouvido"
+  },
+  {
+    "input": "Anker Soundcore Life Q30",
+    "slug": "anker-soundcore-life-q30",
+    "category": "fones-de-ouvido"
+  },
+  {
+    "input": "Anker Soundcore Space One",
+    "slug": "anker-soundcore-space-one",
+    "category": "fones-de-ouvido"
+  },
+  {
+    "input": "Apple AirPods Pro 2a Geracao USB-C",
+    "slug": "apple-airpods-pro-2a-geracao-usb-c",
+    "category": "fones-de-ouvido"
+  },
+  {
+    "input": "Samsung Galaxy Buds3 Pro",
+    "slug": "samsung-galaxy-buds3-pro",
+    "category": "fones-de-ouvido"
+  },
+  {
+    "input": "HyperX Cloud Stinger 2",
+    "slug": "hyperx-cloud-stinger-2",
+    "category": "fones-de-ouvido"
+  },
+  {
     "input": "Samsung Galaxy Watch 7 44mm",
     "slug": "samsung-galaxy-watch-7-44mm",
     "category": "smartwatches"
@@ -62,6 +162,41 @@
   {
     "input": "Apple Watch SE 2a Geracao 40mm",
     "slug": "apple-watch-se-2a-geracao-40mm",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Xiaomi Redmi Watch 4",
+    "slug": "xiaomi-redmi-watch-4",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Xiaomi Smart Band 9",
+    "slug": "xiaomi-smart-band-9",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Amazfit GTS 4 Mini",
+    "slug": "amazfit-gts-4-mini",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Amazfit Balance",
+    "slug": "amazfit-balance",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Samsung Galaxy Fit3",
+    "slug": "samsung-galaxy-fit3",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Huawei Watch Fit 3",
+    "slug": "huawei-watch-fit-3",
+    "category": "smartwatches"
+  },
+  {
+    "input": "Garmin Forerunner 55",
+    "slug": "garmin-forerunner-55",
     "category": "smartwatches"
   },
   {
@@ -80,6 +215,41 @@
     "category": "tablets"
   },
   {
+    "input": "Samsung Galaxy Tab A9 Plus 64GB",
+    "slug": "samsung-galaxy-tab-a9-plus-64gb",
+    "category": "tablets"
+  },
+  {
+    "input": "Samsung Galaxy Tab S6 Lite 2024 64GB",
+    "slug": "samsung-galaxy-tab-s6-lite-2024-64gb",
+    "category": "tablets"
+  },
+  {
+    "input": "Lenovo Tab M11 128GB",
+    "slug": "lenovo-tab-m11-128gb",
+    "category": "tablets"
+  },
+  {
+    "input": "Apple iPad Air M2 11 Polegadas 128GB",
+    "slug": "apple-ipad-air-m2-11-polegadas-128gb",
+    "category": "tablets"
+  },
+  {
+    "input": "Xiaomi Pad 6 256GB",
+    "slug": "xiaomi-pad-6-256gb",
+    "category": "tablets"
+  },
+  {
+    "input": "Amazon Kindle 11a Geracao 16GB",
+    "slug": "amazon-kindle-11a-geracao-16gb",
+    "category": "tablets"
+  },
+  {
+    "input": "Samsung Galaxy Tab S9 256GB",
+    "slug": "samsung-galaxy-tab-s9-256gb",
+    "category": "tablets"
+  },
+  {
     "input": "LG UltraGear 24GN60R 24 Polegadas 144Hz",
     "slug": "lg-ultragear-24gn60r-24-polegadas-144hz",
     "category": "monitores"
@@ -92,6 +262,41 @@
   {
     "input": "Dell S2425H 24 Polegadas Full HD",
     "slug": "dell-s2425h-24-polegadas-full-hd",
+    "category": "monitores"
+  },
+  {
+    "input": "LG 24MS500 24 Polegadas IPS 100Hz",
+    "slug": "lg-24ms500-24-polegadas-ips-100hz",
+    "category": "monitores"
+  },
+  {
+    "input": "Samsung T350 24 Polegadas Full HD IPS",
+    "slug": "samsung-t350-24-polegadas-full-hd-ips",
+    "category": "monitores"
+  },
+  {
+    "input": "AOC Hero 24G2 24 Polegadas 144Hz",
+    "slug": "aoc-hero-24g2-24-polegadas-144hz",
+    "category": "monitores"
+  },
+  {
+    "input": "LG UltraWide 29WQ600B 29 Polegadas",
+    "slug": "lg-ultrawide-29wq600b-29-polegadas",
+    "category": "monitores"
+  },
+  {
+    "input": "LG UltraGear 27GN65R 27 Polegadas 144Hz",
+    "slug": "lg-ultragear-27gn65r-27-polegadas-144hz",
+    "category": "monitores"
+  },
+  {
+    "input": "Samsung Smart Monitor M5 27 Polegadas",
+    "slug": "samsung-smart-monitor-m5-27-polegadas",
+    "category": "monitores"
+  },
+  {
+    "input": "Dell P2425H 24 Polegadas IPS",
+    "slug": "dell-p2425h-24-polegadas-ips",
     "category": "monitores"
   },
   {
@@ -110,6 +315,41 @@
     "category": "smart-tvs"
   },
   {
+    "input": "Samsung QLED 55 Polegadas 4K Q60D",
+    "slug": "samsung-qled-55-polegadas-4k-q60d",
+    "category": "smart-tvs"
+  },
+  {
+    "input": "LG OLED evo 55 Polegadas 4K C4",
+    "slug": "lg-oled-evo-55-polegadas-4k-c4",
+    "category": "smart-tvs"
+  },
+  {
+    "input": "TCL 43 Polegadas 4K P755",
+    "slug": "tcl-43-polegadas-4k-p755",
+    "category": "smart-tvs"
+  },
+  {
+    "input": "Philco 32 Polegadas HD Roku TV",
+    "slug": "philco-32-polegadas-hd-roku-tv",
+    "category": "smart-tvs"
+  },
+  {
+    "input": "Samsung Smart TV 43 Polegadas Full HD T5300",
+    "slug": "samsung-smart-tv-43-polegadas-full-hd-t5300",
+    "category": "smart-tvs"
+  },
+  {
+    "input": "LG 55 Polegadas 4K NanoCell NANO80",
+    "slug": "lg-55-polegadas-4k-nanocell-nano80",
+    "category": "smart-tvs"
+  },
+  {
+    "input": "Hisense 55 Polegadas 4K QLED Q6N",
+    "slug": "hisense-55-polegadas-4k-qled-q6n",
+    "category": "smart-tvs"
+  },
+  {
     "input": "JBL Flip 6",
     "slug": "jbl-flip-6",
     "category": "caixas-de-som"
@@ -122,6 +362,41 @@
   {
     "input": "Anker Soundcore Motion 300",
     "slug": "anker-soundcore-motion-300",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "JBL Charge 5",
+    "slug": "jbl-charge-5",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "JBL Clip 5",
+    "slug": "jbl-clip-5",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "JBL Boombox 3",
+    "slug": "jbl-boombox-3",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "JBL PartyBox Encore Essential",
+    "slug": "jbl-partybox-encore-essential",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "Amazon Echo Dot 5a Geracao",
+    "slug": "amazon-echo-dot-5a-geracao",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "Amazon Echo Pop",
+    "slug": "amazon-echo-pop",
+    "category": "caixas-de-som"
+  },
+  {
+    "input": "Edifier R1000T4",
+    "slug": "edifier-r1000t4",
     "category": "caixas-de-som"
   },
   {
@@ -140,6 +415,41 @@
     "category": "teclados"
   },
   {
+    "input": "Logitech K120",
+    "slug": "logitech-k120",
+    "category": "teclados"
+  },
+  {
+    "input": "Logitech MK235 Combo Sem Fio",
+    "slug": "logitech-mk235-combo-sem-fio",
+    "category": "teclados"
+  },
+  {
+    "input": "Logitech G Pro TKL",
+    "slug": "logitech-g-pro-tkl",
+    "category": "teclados"
+  },
+  {
+    "input": "Redragon Fizz K617 RGB",
+    "slug": "redragon-fizz-k617-rgb",
+    "category": "teclados"
+  },
+  {
+    "input": "HyperX Alloy Origins Core",
+    "slug": "hyperx-alloy-origins-core",
+    "category": "teclados"
+  },
+  {
+    "input": "Keychron K2 V2",
+    "slug": "keychron-k2-v2",
+    "category": "teclados"
+  },
+  {
+    "input": "Razer BlackWidow V3 Tenkeyless",
+    "slug": "razer-blackwidow-v3-tenkeyless",
+    "category": "teclados"
+  },
+  {
     "input": "Logitech MX Master 3S",
     "slug": "logitech-mx-master-3s",
     "category": "mouses"
@@ -152,6 +462,41 @@
   {
     "input": "Logitech Pebble 2 M350s",
     "slug": "logitech-pebble-2-m350s",
+    "category": "mouses"
+  },
+  {
+    "input": "Logitech G203 Lightsync",
+    "slug": "logitech-g203-lightsync",
+    "category": "mouses"
+  },
+  {
+    "input": "Logitech Lift Vertical Ergonomico",
+    "slug": "logitech-lift-vertical-ergonomico",
+    "category": "mouses"
+  },
+  {
+    "input": "Logitech M170 Sem Fio",
+    "slug": "logitech-m170-sem-fio",
+    "category": "mouses"
+  },
+  {
+    "input": "Razer DeathAdder Essential",
+    "slug": "razer-deathadder-essential",
+    "category": "mouses"
+  },
+  {
+    "input": "Razer Viper Mini",
+    "slug": "razer-viper-mini",
+    "category": "mouses"
+  },
+  {
+    "input": "Redragon Cobra M711",
+    "slug": "redragon-cobra-m711",
+    "category": "mouses"
+  },
+  {
+    "input": "HyperX Pulsefire Haste 2",
+    "slug": "hyperx-pulsefire-haste-2",
     "category": "mouses"
   },
   {
@@ -170,6 +515,41 @@
     "category": "consoles"
   },
   {
+    "input": "PlayStation 5 Slim Com Leitor de Disco 1TB",
+    "slug": "playstation-5-slim-com-leitor-de-disco-1tb",
+    "category": "consoles"
+  },
+  {
+    "input": "Xbox Series X 1TB",
+    "slug": "xbox-series-x-1tb",
+    "category": "consoles"
+  },
+  {
+    "input": "Nintendo Switch Lite",
+    "slug": "nintendo-switch-lite",
+    "category": "consoles"
+  },
+  {
+    "input": "Nintendo Switch V2 32GB",
+    "slug": "nintendo-switch-v2-32gb",
+    "category": "consoles"
+  },
+  {
+    "input": "Steam Deck OLED 512GB",
+    "slug": "steam-deck-oled-512gb",
+    "category": "consoles"
+  },
+  {
+    "input": "ASUS ROG Ally Z1 Extreme",
+    "slug": "asus-rog-ally-z1-extreme",
+    "category": "consoles"
+  },
+  {
+    "input": "PlayStation Portal",
+    "slug": "playstation-portal",
+    "category": "consoles"
+  },
+  {
     "input": "GoPro HERO12 Black",
     "slug": "gopro-hero12-black",
     "category": "cameras"
@@ -182,6 +562,41 @@
   {
     "input": "DJI Osmo Pocket 3",
     "slug": "dji-osmo-pocket-3",
+    "category": "cameras"
+  },
+  {
+    "input": "GoPro HERO13 Black",
+    "slug": "gopro-hero13-black",
+    "category": "cameras"
+  },
+  {
+    "input": "DJI Osmo Action 4",
+    "slug": "dji-osmo-action-4",
+    "category": "cameras"
+  },
+  {
+    "input": "Sony ZV-E10",
+    "slug": "sony-zv-e10",
+    "category": "cameras"
+  },
+  {
+    "input": "Canon EOS Rebel T7",
+    "slug": "canon-eos-rebel-t7",
+    "category": "cameras"
+  },
+  {
+    "input": "Fujifilm Instax Mini 12",
+    "slug": "fujifilm-instax-mini-12",
+    "category": "cameras"
+  },
+  {
+    "input": "Insta360 X4",
+    "slug": "insta360-x4",
+    "category": "cameras"
+  },
+  {
+    "input": "Logitech C920s Pro Full HD",
+    "slug": "logitech-c920s-pro-full-hd",
     "category": "cameras"
   }
 ]
