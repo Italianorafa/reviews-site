@@ -76,7 +76,7 @@ function printUsage(): void {
       "  --affiliate <url>           Define o link de afiliado",
       "  --image <url>               Define manualmente a URL da imagem",
       "  --slug <slug>               Define manualmente o slug do produto",
-      "  --delay <ms>                Pausa entre itens no modo lote (padrão: 1500)",
+      "  --delay <ms>                Pausa entre itens no modo lote (padrão: 5000)",
       "",
       "Exemplos:",
       '  npm run ingest -- "https://www.samsung.com/br/smartphones/galaxy-a/galaxy-a55-5g/" --category smartphones --affiliate "https://amzn.to/seu-link"',
@@ -93,7 +93,7 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
   let affiliateOverride: string | undefined;
   let imageOverride: string | undefined;
   let slugOverride: string | undefined;
-  let delayMs = 1500;
+  let delayMs = 5000;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
