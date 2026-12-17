@@ -1,8 +1,9 @@
-import { Suspense, cache } from "react";
+import { cache } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
+import { after } from "next/server";
 import {
   CheckCircle2,
   ChevronRight,
@@ -13,7 +14,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
-import { generateComparisonAiVerdict } from "@/lib/gemini/service";
+import { buildInstantComparisonVerdict } from "@/lib/compare/instant-verdict";
 import {
   getAllSlugsForSitemap,
   getComparisonBySlug,
@@ -34,16 +35,46 @@ interface ComparePageProps {
   params: Promise<{ slug: string }>;
 }
 
-const getCachedComparison = cache(async (canonicalSlug: string) => {
-  return getComparisonBySlug(canonicalSlug);
-});
+const resolveComparisonData = cache(
+  async (
+    canonicalSlug: string,
+    sortedSlugA: string,
+    sortedSlugB: string
+  ): Promise<{
+    productA: Product;
+    productB: Product;
+    verdict: AiVerdict;
+    isPersisted: boolean;
+  } | null> => {
+    const existing = await getComparisonBySlug(canonicalSlug);
+    if (existing) {
+      return {
+        productA: existing.product_a,
+        productB: existing.product_b,
+        verdict: existing.ai_verdict,
+        isPersisted: true,
+      };
+    }
 
-const getCachedProductsPair = cache(async (slugA: string, slugB: string) => {
-  const products = await getProductsBySlugs([slugA, slugB]);
-  const productA = products.find((p) => p.slug === slugA) ?? null;
-  const productB = products.find((p) => p.slug === slugB) ?? null;
-  return { productA, productB };
-});
+    const products = await getProductsBySlugs([sortedSlugA, sortedSlugB]);
+    const productA = products.find((p) => p.slug === sortedSlugA);
+    const productB = products.find((p) => p.slug === sortedSlugB);
+
+    if (!productA || !productB) {
+      return null;
+    }
+
+    // Monta o veredito instantaneamente (< 1ms) a partir dos dados já traduzidos no banco
+    const verdict = buildInstantComparisonVerdict(productA, productB);
+
+    return {
+      productA,
+      productB,
+      verdict,
+      isPersisted: false,
+    };
+  }
+);
 
 export async function generateStaticParams() {
   const { comparisons } = await getAllSlugsForSitemap();
@@ -65,36 +96,27 @@ export async function generateMetadata({
     };
   }
 
-  const canonicalUrl = buildCanonicalUrl(`/comparar/${parsed.canonicalSlug}`);
-  const existing = await getCachedComparison(parsed.canonicalSlug);
-
-  if (existing) {
-    return {
-      title: `${existing.product_a.name} vs ${existing.product_b.name}: qual comprar?`,
-      description:
-        existing.ai_verdict?.quick_decision ||
-        `Compare ${existing.product_a.name} e ${existing.product_b.name} por perfil de uso no ${SITE_NAME}.`,
-      alternates: {
-        canonical: canonicalUrl,
-      },
-    };
-  }
-
-  const { productA, productB } = await getCachedProductsPair(
+  const resolved = await resolveComparisonData(
+    parsed.canonicalSlug,
     parsed.sortedSlugA,
     parsed.sortedSlugB
   );
 
-  if (!productA || !productB) {
+  if (!resolved) {
     return {
       title: "Comparação não encontrada",
       robots: { index: false, follow: false },
     };
   }
 
+  const canonicalUrl = buildCanonicalUrl(`/comparar/${parsed.canonicalSlug}`);
+  const { productA, productB, verdict } = resolved;
+
   return {
-    title: `${productA.name} vs ${productB.name}: qual escolher?`,
-    description: `Comparativo completo entre ${productA.name} e ${productB.name} focado no seu perfil de uso, sem notas arbitrárias.`,
+    title: `${productA.name} vs ${productB.name}: qual comprar?`,
+    description:
+      verdict.quick_decision ||
+      `Compare ${productA.name} e ${productB.name} por perfil de uso no ${SITE_NAME}.`,
     alternates: {
       canonical: canonicalUrl,
     },
@@ -176,17 +198,106 @@ function ProductHeaderCard({
   );
 }
 
-function VerdictContent({
-  verdict,
-  productA,
-  productB,
-}: {
-  verdict: AiVerdict;
-  productA: Product;
-  productB: Product;
-}) {
+export default async function ComparePage({ params }: ComparePageProps) {
+  const { slug } = await params;
+  const parsed = parseComparisonSlug(slug);
+
+  if (!parsed) {
+    notFound();
+  }
+
+  // Fallback de redirecionamento permanente caso a requisição passe sem o middleware
+  if (!parsed.isCanonical) {
+    permanentRedirect(`/comparar/${parsed.canonicalSlug}`);
+  }
+
+  const resolved = await resolveComparisonData(
+    parsed.canonicalSlug,
+    parsed.sortedSlugA,
+    parsed.sortedSlugB
+  );
+
+  if (!resolved) {
+    notFound();
+  }
+
+  const { productA, productB, verdict, isPersisted } = resolved;
+
+  // Persiste no Supabase em background após enviar o HTML (0ms de impacto no TTFB)
+  if (!isPersisted) {
+    try {
+      after(async () => {
+        try {
+          await saveComparisonVerdict({
+            slug: parsed.canonicalSlug,
+            productA,
+            productB,
+            aiVerdict: verdict,
+          });
+        } catch (err) {
+          console.error(
+            "[Comparação] Falha ao salvar comparativo em background:",
+            err instanceof Error ? err.message : err
+          );
+        }
+      });
+    } catch {
+      // Ignora caso seja executado fora de escopo de requisição (ex.: pré-render estático)
+    }
+  }
+
+  const maxSpecsRows = Math.max(
+    productA.ai_profile?.translated_specs?.length ?? 0,
+    productB.ai_profile?.translated_specs?.length ?? 0
+  );
+
   return (
-    <div className="space-y-10">
+    <article className="space-y-10">
+      {/* Breadcrumb */}
+      <nav
+        aria-label="Breadcrumb"
+        className="flex flex-wrap items-center gap-1.5 text-sm text-slate-500"
+      >
+        <Link href="/" className="hover:text-brand-600">
+          Início
+        </Link>
+        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        <Link
+          href={`/categoria/${productA.category}`}
+          className="hover:text-brand-600"
+        >
+          {formatCategoryLabel(productA.category)}
+        </Link>
+        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        <span className="font-medium text-slate-900">
+          {productA.name} vs {productB.name}
+        </span>
+      </nav>
+
+      {/* Título principal */}
+      <header className="text-center">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
+          <Scale className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Comparativo por perfil de uso</span>
+        </span>
+        <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
+          {productA.name} <span className="text-brand-600">vs</span>{" "}
+          {productB.name}
+        </h1>
+        <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-600 sm:text-base">
+          Qual faz mais sentido para o seu bolso e rotina? Sem notas arbitrárias
+          — apenas o que muda na prática.
+        </p>
+      </header>
+
+      {/* Cards dos dois produtos */}
+      <section className="grid gap-6 md:grid-cols-2">
+        <ProductHeaderCard product={productA} badge="Opção A" priority />
+        <ProductHeaderCard product={productB} badge="Opção B" />
+      </section>
+
+      <AdSlot variant="leaderboard" />
+
       {/* Decisão Rápida */}
       <section
         aria-labelledby="decisao-rapida-heading"
@@ -285,193 +396,6 @@ function VerdictContent({
           </ul>
         </section>
       ) : null}
-    </div>
-  );
-}
-
-function VerdictSkeleton() {
-  return (
-    <div
-      aria-busy="true"
-      aria-label="Gerando veredito comparativo por perfil de uso"
-      className="space-y-6"
-    >
-      <div className="rounded-3xl border border-brand-200 bg-brand-50/60 p-6 sm:p-8">
-        <div className="flex items-center gap-2 text-brand-700">
-          <Sparkles className="h-5 w-5 animate-pulse" aria-hidden="true" />
-          <p className="text-base font-bold">
-            Gerando veredito por perfil de uso (apenas no 1º acesso)...
-          </p>
-        </div>
-        <div className="mt-4 space-y-2.5">
-          <div className="h-4 w-full animate-pulse rounded bg-brand-200/70" />
-          <div className="h-4 w-5/6 animate-pulse rounded bg-brand-200/70" />
-        </div>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        {[0, 1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className="h-32 animate-pulse rounded-2xl border border-slate-200 bg-slate-100"
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/**
- * Lazy Generation via Streaming:
- * Só roda quando o par ainda não existe em `comparisons`.
- * O restante da página (H1, cards e tabela comparativa) já chegou no navegador.
- */
-async function LazyVerdictStream({
-  canonicalSlug,
-  productA,
-  productB,
-}: {
-  canonicalSlug: string;
-  productA: Product;
-  productB: Product;
-}) {
-  try {
-    const aiVerdict = await generateComparisonAiVerdict(productA, productB);
-
-    await saveComparisonVerdict({
-      slug: canonicalSlug,
-      productA,
-      productB,
-      aiVerdict,
-    });
-
-    return (
-      <VerdictContent
-        verdict={aiVerdict}
-        productA={productA}
-        productB={productB}
-      />
-    );
-  } catch (err) {
-    console.error(
-      "[Comparação] Erro ao gerar veredito sob demanda:",
-      err instanceof Error ? err.message : err
-    );
-    return (
-      <section className="rounded-3xl border border-amber-200 bg-amber-50/70 p-6 text-sm text-amber-950">
-        <p className="font-bold">
-          Veredito por perfil temporariamente indisponível
-        </p>
-        <p className="mt-1 leading-relaxed">
-          Enquanto nossa IA recarrega a cota, você já pode conferir todos os
-          detalhes e diferenças na tabela comparativa lado a lado abaixo.
-        </p>
-      </section>
-    );
-  }
-}
-
-export default async function ComparePage({ params }: ComparePageProps) {
-  const { slug } = await params;
-  const parsed = parseComparisonSlug(slug);
-
-  if (!parsed) {
-    notFound();
-  }
-
-  // Fallback de redirecionamento permanente caso a requisição passe sem o middleware
-  if (!parsed.isCanonical) {
-    permanentRedirect(`/comparar/${parsed.canonicalSlug}`);
-  }
-
-  const existing = await getCachedComparison(parsed.canonicalSlug);
-
-  let productA: Product;
-  let productB: Product;
-
-  if (existing) {
-    productA = existing.product_a;
-    productB = existing.product_b;
-  } else {
-    const pair = await getCachedProductsPair(
-      parsed.sortedSlugA,
-      parsed.sortedSlugB
-    );
-    if (!pair.productA || !pair.productB) {
-      notFound();
-    }
-    productA = pair.productA;
-    productB = pair.productB;
-  }
-
-  const maxSpecsRows = Math.max(
-    productA.ai_profile?.translated_specs?.length ?? 0,
-    productB.ai_profile?.translated_specs?.length ?? 0
-  );
-
-  return (
-    <article className="space-y-10">
-      {/* Breadcrumb */}
-      <nav
-        aria-label="Breadcrumb"
-        className="flex flex-wrap items-center gap-1.5 text-sm text-slate-500"
-      >
-        <Link href="/" className="hover:text-brand-600">
-          Início
-        </Link>
-        <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        <Link
-          href={`/categoria/${productA.category}`}
-          className="hover:text-brand-600"
-        >
-          {formatCategoryLabel(productA.category)}
-        </Link>
-        <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        <span className="font-medium text-slate-900">
-          {productA.name} vs {productB.name}
-        </span>
-      </nav>
-
-      {/* Título principal */}
-      <header className="text-center">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
-          <Scale className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Comparativo por perfil de uso</span>
-        </span>
-        <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-          {productA.name} <span className="text-brand-600">vs</span>{" "}
-          {productB.name}
-        </h1>
-        <p className="mx-auto mt-2 max-w-2xl text-sm text-slate-600 sm:text-base">
-          Qual faz mais sentido para o seu bolso e rotina? Sem notas arbitrárias
-          — apenas o que muda na prática.
-        </p>
-      </header>
-
-      {/* Cards dos dois produtos */}
-      <section className="grid gap-6 md:grid-cols-2">
-        <ProductHeaderCard product={productA} badge="Opção A" priority />
-        <ProductHeaderCard product={productB} badge="Opção B" />
-      </section>
-
-      <AdSlot variant="leaderboard" />
-
-      {/* Veredito: instantâneo se já salvo no Supabase; streaming via Suspense se inédito */}
-      {existing ? (
-        <VerdictContent
-          verdict={existing.ai_verdict}
-          productA={productA}
-          productB={productB}
-        />
-      ) : (
-        <Suspense fallback={<VerdictSkeleton />}>
-          <LazyVerdictStream
-            canonicalSlug={parsed.canonicalSlug}
-            productA={productA}
-            productB={productB}
-          />
-        </Suspense>
-      )}
 
       <AdSlot variant="in-article" />
 
