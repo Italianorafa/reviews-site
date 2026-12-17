@@ -7,7 +7,7 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
 - **Next.js 15 (App Router)** + TypeScript
 - **Tailwind CSS** (mobile-first, focado em leitura)
 - **Supabase (PostgreSQL + JSONB)**
-- **IA Multi-Provedor 100% Gratuita (Fallback em Cadeia):** **NVIDIA Build (`meta/llama-3.3-70b-instruct`)**, **OpenRouter (`openrouter/free`)**, **Groq (`openai/gpt-oss-120b`)** e **SambaNova Cloud (`Meta-Llama-3.3-70B-Instruct`)** com timeout, circuit breaker e rotação automática no rate limit (`429`)
+- **IA Multi-Modelo 100% Gratuita:** **NVIDIA Build (`meta/llama-3.3-70b-instruct`)** + **Groq com rotação automática multi-modelo** (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-20b`, `llama-4`, `llama-3.1-8b-instant` + descoberta automática) e cooldown individual por modelo no rate limit (`429`)
 - **Script CLI de Ingestão** por **URL de produto** (JSON-LD / OpenGraph / tabelas técnicas), **lote JSON/CSV** e **fallback automático via Gemini**
 
 ## Configuração Rápida
