@@ -13,6 +13,7 @@ import {
   normalizeCategorySlug,
   type ExtractedProductData,
 } from "../lib/sources/url-extractor";
+import { findProductImageUrl } from "../lib/sources/image-finder";
 import { slugify } from "../lib/utils";
 import type { AiProfile, MercadoLivreRawAttribute } from "../types/database";
 
@@ -467,7 +468,20 @@ async function ingestSingleProduct(
     ? slugify(options.slugOverride)
     : slugify(extracted.name);
   const affiliateUrl = options.affiliateOverride || extracted.affiliateUrl;
-  const imageUrl = options.imageOverride || extracted.imageUrl;
+  let imageUrl = options.imageOverride || extracted.imageUrl;
+
+  if (!imageUrl) {
+    const foundImage = await findProductImageUrl({
+      name: extracted.name,
+      brand: extracted.brand,
+      category,
+      source: "auto",
+    });
+    if (foundImage) {
+      imageUrl = foundImage.url;
+      console.log(`[Imagem] URL encontrada via ${foundImage.source}.`);
+    }
+  }
 
   if (existingSlugs && existingSlugs.has(slug)) {
     console.log(`[Pulado] Produto já cadastrado no Supabase: /produto/${slug}`);

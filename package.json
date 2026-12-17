@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "ingest": "tsx scripts/ingest-product.ts",
     "ingest:batch": "tsx scripts/ingest-product.ts --file",
+    "images:sync": "tsx scripts/sync-images.ts",
     "comparisons:pregenerate": "tsx scripts/pregenerate-comparisons.ts"
   },
   "dependencies": {
