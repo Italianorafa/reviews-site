@@ -18,6 +18,9 @@ interface ProviderSpec {
   modelsUrl: string;
   nonChatPattern: RegExp;
   sendJsonResponseFormat: boolean;
+  timeoutMs: number;
+  maxModelsPerCall: number;
+  allowCatalogDiscovery: boolean;
 }
 
 interface OpenAiCompatChatResponse {
@@ -52,15 +55,17 @@ const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
     defaultModel: "meta/llama-3.3-70b-instruct",
     fallbackModels: [
       "meta/llama-3.3-70b-instruct",
-      "nvidia/llama-3.3-nemotron-super-49b-v1",
-      "qwen/qwen2.5-72b-instruct",
       "meta/llama-3.1-70b-instruct",
+      "qwen/qwen2.5-72b-instruct",
     ],
     chatUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     modelsUrl: "https://integrate.api.nvidia.com/v1/models",
     nonChatPattern:
       /embed|whisper|tts|guard|moderation|rerank|parse|vision|kosmos|vila|neva|deplot|clip|sdxl|flux|cosmos/i,
     sendJsonResponseFormat: false,
+    timeoutMs: 18000,
+    maxModelsPerCall: 2,
+    allowCatalogDiscovery: false,
   },
   groq: {
     id: "groq",
@@ -81,11 +86,13 @@ const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
     modelsUrl: "https://api.groq.com/openai/v1/models",
     nonChatPattern:
       /whisper|tts|orpheus|guard|safeguard|embed|rerank|moderation|vision-preview/i,
-    sendJsonResponseFormat: true,
+    // Desativado para evitar HTTP 400 json_validate_failed em modelos rápidos da Groq; o parser já extrai o JSON
+    sendJsonResponseFormat: false,
+    timeoutMs: 15000,
+    maxModelsPerCall: 6,
+    allowCatalogDiscovery: true,
   },
 };
-
-const REQUEST_TIMEOUT_MS = 35000;
 
 const resolvedModelByProvider = new Map<OpenAiCompatProviderId, string>();
 const discoveredModelsByProvider = new Map<OpenAiCompatProviderId, string[]>();
@@ -382,6 +389,7 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
 
   const tried = new Set<string>();
   const baseCandidates = getConfiguredCandidateModels(spec);
+  let attemptsExecuted = 0;
 
   let lastError = `Nenhum modelo disponível em ${spec.label}.`;
   let shortestRateLimitMs: number | null = null;
@@ -411,7 +419,12 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
       return null;
     }
 
+    if (attemptsExecuted >= spec.maxModelsPerCall) {
+      return null;
+    }
+
     tried.add(model);
+    attemptsExecuted += 1;
 
     const tryFetch = async (withJsonFormat: boolean) => {
       const requestBody: Record<string, unknown> = {
@@ -428,10 +441,7 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
         requestBody.response_format = { type: "json_object" };
       }
 
-      const linked = createLinkedAbortController(
-        REQUEST_TIMEOUT_MS,
-        options.signal
-      );
+      const linked = createLinkedAbortController(spec.timeoutMs, options.signal);
 
       try {
         const response = await fetch(spec.chatUrl, {
@@ -581,6 +591,9 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
     if (options.signal?.aborted) {
       throw new Error("CANCELLED_BY_RACE");
     }
+    if (attemptsExecuted >= spec.maxModelsPerCall) {
+      break;
+    }
     const result = await tryModel(model);
     if (result !== null) return result;
   }
@@ -589,18 +602,24 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
     throw new Error("CANCELLED_BY_RACE");
   }
 
-  // Descobre TODOS os outros modelos ativos na conta e testa os que ainda não estão em cooldown
-  const discovered = await discoverActiveModels(spec, apiKey);
-  const untriedDiscovered = discovered.filter(
-    (model) => !tried.has(model) && !unavailableModels.has(modelKey(id, model))
-  );
+  // Descobre modelos adicionais apenas para provedores rápidos com rotação habilitada (Groq)
+  if (spec.allowCatalogDiscovery && attemptsExecuted < spec.maxModelsPerCall) {
+    const discovered = await discoverActiveModels(spec, apiKey);
+    const untriedDiscovered = discovered.filter(
+      (model) =>
+        !tried.has(model) && !unavailableModels.has(modelKey(id, model))
+    );
 
-  for (const model of untriedDiscovered.slice(0, 12)) {
-    if (options.signal?.aborted) {
-      throw new Error("CANCELLED_BY_RACE");
+    for (const model of untriedDiscovered) {
+      if (options.signal?.aborted) {
+        throw new Error("CANCELLED_BY_RACE");
+      }
+      if (attemptsExecuted >= spec.maxModelsPerCall) {
+        break;
+      }
+      const result = await tryModel(model);
+      if (result !== null) return result;
     }
-    const result = await tryModel(model);
-    if (result !== null) return result;
   }
 
   // Só coloca o provedor inteiro em cooldown se TODOS os modelos dele estiverem limitados

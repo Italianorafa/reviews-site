@@ -57,6 +57,8 @@ function raceProviders<T>(
 ): Promise<T> {
   const raceController = new AbortController();
   const startedAt = Date.now();
+  const labels = providers.map((p) => getOpenAiCompatProviderLabel(p)).join(" + ");
+  console.log(`[AI Race] Disparando em paralelo: ${labels} (${options.taskLabel})...`);
 
   return new Promise<T>((resolve, reject) => {
     let settled = false;
