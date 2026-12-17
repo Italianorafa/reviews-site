@@ -1,10 +1,14 @@
 import { GoogleGenAI, Type, type Schema } from "@google/genai";
 import {
-  generateStructuredWithGroq,
-  getGroqModel,
-  hasGroqApiKey,
+  generateStructuredWithOpenAiCompatProvider,
+  getOpenAiCompatProviderLabel,
+  getOpenAiCompatProviderModel,
+  getProviderCooldownRemainingMs,
+  hasOpenAiCompatProviderKey,
+  isProviderInCooldown,
   type JsonSchemaDefinition,
-} from "@/lib/ai/groq";
+  type OpenAiCompatProviderId,
+} from "@/lib/ai/providers";
 import type {
   AiProfile,
   AiVerdict,
@@ -13,7 +17,16 @@ import type {
   SpecsRaw,
 } from "@/types/database";
 
+type AiProviderId = "gemini" | OpenAiCompatProviderId;
+
 const DEFAULT_GEMINI_MODEL = "gemini-pro-latest";
+const DEFAULT_PROVIDER_ORDER: AiProviderId[] = [
+  "mistral",
+  "openrouter",
+  "groq",
+  "gemini",
+];
+const GEMINI_TIMEOUT_MS = 15000;
 const GEMINI_COOLDOWN_MS = 10 * 60 * 1000;
 
 let geminiCooldownUntil = 0;
@@ -22,12 +35,49 @@ function hasGeminiApiKey(): boolean {
   return Boolean(process.env.GEMINI_API_KEY?.trim());
 }
 
-function shouldSkipGemini(): boolean {
-  const primary = process.env.AI_PRIMARY_PROVIDER?.trim().toLowerCase();
-  if (primary === "groq" && hasGroqApiKey()) {
-    return true;
+function getConfiguredProviderOrder(): AiProviderId[] {
+  const rawOrder = process.env.AI_PROVIDER_ORDER?.trim();
+  const validIds = new Set<AiProviderId>([
+    "mistral",
+    "openrouter",
+    "groq",
+    "gemini",
+  ]);
+
+  if (rawOrder) {
+    const parsed = rawOrder
+      .split(",")
+      .map((item) => item.trim().toLowerCase() as AiProviderId)
+      .filter((item) => validIds.has(item));
+
+    if (parsed.length > 0) {
+      return Array.from(new Set([...parsed, ...DEFAULT_PROVIDER_ORDER]));
+    }
   }
-  return Date.now() < geminiCooldownUntil && hasGroqApiKey();
+
+  const legacyPrimary = process.env.AI_PRIMARY_PROVIDER?.trim().toLowerCase() as
+    | AiProviderId
+    | undefined;
+  if (legacyPrimary && validIds.has(legacyPrimary)) {
+    return Array.from(new Set([legacyPrimary, ...DEFAULT_PROVIDER_ORDER]));
+  }
+
+  return DEFAULT_PROVIDER_ORDER;
+}
+
+function isProviderConfigured(id: AiProviderId): boolean {
+  if (id === "gemini") return hasGeminiApiKey();
+  return hasOpenAiCompatProviderKey(id);
+}
+
+function isAnyProviderInCooldown(id: AiProviderId): boolean {
+  if (id === "gemini") return Date.now() < geminiCooldownUntil;
+  return isProviderInCooldown(id);
+}
+
+function getAnyProviderCooldownMs(id: AiProviderId): number {
+  if (id === "gemini") return Math.max(0, geminiCooldownUntil - Date.now());
+  return getProviderCooldownRemainingMs(id);
 }
 
 function shouldTripGeminiCooldown(errMsg: string): boolean {
@@ -42,8 +92,36 @@ function shouldTripGeminiCooldown(errMsg: string): boolean {
     lower.includes("404") ||
     lower.includes("not found") ||
     lower.includes("quota") ||
-    lower.includes("429")
+    lower.includes("429") ||
+    lower.includes("timeout")
   );
+}
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Timeout após ${timeoutMs / 1000}s em ${label}`));
+    }, timeoutMs);
+
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function getGeminiClient(): GoogleGenAI {
@@ -60,10 +138,18 @@ function getGeminiModel(): string {
   return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
 }
 
+function shouldTryGeminiForSearch(): boolean {
+  if (!hasGeminiApiKey()) return false;
+  const order = getConfiguredProviderOrder().filter(isProviderConfigured);
+  return order[0] === "gemini" && Date.now() >= geminiCooldownUntil;
+}
+
 /**
- * Executa geração estruturada no Gemini (padrão: gemini-pro-latest) e, em caso
- * de falha (ou ausência de chave Gemini), aciona automaticamente a Groq (gratuita).
- * Inclui circuit breaker em memória para não repetir timeouts/erros do Gemini em sequência.
+ * Orquestrador multi-provedor com fallback em cadeia:
+ * Gemini -> Cerebras -> Groq -> Mistral (ordem configurável via AI_PROVIDER_ORDER).
+ * - Timeout curto (15s) no Gemini para nunca travar o site.
+ * - Se um provedor atingir 429, entra em cooldown e o pedido pula imediatamente
+ *   para o próximo provedor livre sem desperdiçar tempo.
  */
 async function generateStructuredJsonWithFallback<T>(options: {
   taskLabel: string;
@@ -73,64 +159,106 @@ async function generateStructuredJsonWithFallback<T>(options: {
   temperature?: number;
   maxTokens?: number;
 }): Promise<T> {
-  let geminiError: unknown = null;
+  const configuredProviders = getConfiguredProviderOrder().filter(
+    isProviderConfigured
+  );
 
-  if (hasGeminiApiKey() && !shouldSkipGemini()) {
-    const model = getGeminiModel();
-    try {
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model,
-        contents: options.prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: options.geminiSchema,
-          temperature: options.temperature ?? 0.35,
-        },
-      });
+  if (configuredProviders.length === 0) {
+    throw new Error(
+      "Nenhuma chave de IA configurada. Defina pelo menos uma entre MISTRAL_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY ou GEMINI_API_KEY no .env.local."
+    );
+  }
 
-      if (!response.text) {
-        throw new Error(
-          `A API do Gemini (${model}) retornou uma resposta vazia para ${options.taskLabel}.`
+  const errors: string[] = [];
+
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    // Na 1ª passagem, tenta primeiro provedores fora de cooldown
+    const readyProviders = configuredProviders.filter(
+      (id) => !isAnyProviderInCooldown(id)
+    );
+
+    let queue = readyProviders;
+
+    // Se todos os provedores estiverem em cooldown temporário, espera o menor cooldown (até 25s)
+    if (queue.length === 0) {
+      const waitMs = Math.min(
+        ...configuredProviders.map((id) => getAnyProviderCooldownMs(id))
+      );
+      if (attempt === 1 && waitMs > 0 && waitMs <= 25000) {
+        console.warn(
+          `[AI] Todos os provedores em cooldown temporário. Aguardando ${Math.ceil(
+            waitMs / 1000
+          )}s para nova tentativa...`
         );
+        await sleep(waitMs);
+        queue = configuredProviders;
+      } else {
+        queue = configuredProviders;
+      }
+    }
+
+    for (const providerId of queue) {
+      if (providerId === "gemini") {
+        const model = getGeminiModel();
+        try {
+          const ai = getGeminiClient();
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model,
+              contents: options.prompt,
+              config: {
+                responseMimeType: "application/json",
+                responseSchema: options.geminiSchema,
+                temperature: options.temperature ?? 0.35,
+              },
+            }),
+            GEMINI_TIMEOUT_MS,
+            `Gemini (${model})`
+          );
+
+          if (!response.text) {
+            throw new Error(
+              `Gemini (${model}) retornou resposta vazia para ${options.taskLabel}.`
+            );
+          }
+
+          return JSON.parse(response.text) as T;
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          errors.push(`Gemini: ${errMsg}`);
+          if (shouldTripGeminiCooldown(errMsg)) {
+            geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
+          }
+          if (configuredProviders.length > 1) {
+            console.warn(
+              `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}. Tentando próximo provedor...`
+            );
+          }
+        }
+        continue;
       }
 
-      return JSON.parse(response.text) as T;
-    } catch (err) {
-      geminiError = err;
-      const errMsg = err instanceof Error ? err.message : String(err);
-      if (hasGroqApiKey()) {
-        if (shouldTripGeminiCooldown(errMsg)) {
-          geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
-        }
+      try {
+        return await generateStructuredWithOpenAiCompatProvider<T>(providerId, {
+          prompt: options.prompt,
+          schema: options.jsonSchema,
+          temperature: options.temperature ?? 0.35,
+          maxTokens: options.maxTokens,
+        });
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        const label = getOpenAiCompatProviderLabel(providerId);
+        const model = getOpenAiCompatProviderModel(providerId);
+        errors.push(`${label}: ${errMsg}`);
         console.warn(
-          `[AI] Gemini (${model}) falhou em ${options.taskLabel}: ${errMsg}. Acionando fallback Groq (${getGroqModel()})...`
+          `[AI] ${label} (${model}) falhou em ${options.taskLabel}: ${errMsg}. Tentando próximo provedor...`
         );
       }
     }
-  } else if (!hasGeminiApiKey() && hasGroqApiKey()) {
-    console.warn(
-      `[AI] GEMINI_API_KEY não configurada. Usando fallback Groq (${getGroqModel()}) em ${options.taskLabel}...`
-    );
-  }
-
-  if (hasGroqApiKey()) {
-    return generateStructuredWithGroq<T>({
-      prompt: options.prompt,
-      schema: options.jsonSchema,
-      temperature: options.temperature ?? 0.35,
-      maxTokens: options.maxTokens,
-    });
-  }
-
-  if (geminiError instanceof Error) {
-    throw new Error(
-      `${geminiError.message} (Configure também GROQ_API_KEY no .env.local para habilitar o fallback gratuito via Groq.)`
-    );
   }
 
   throw new Error(
-    "Nenhuma chave de IA configurada. Defina GEMINI_API_KEY (e opcionalmente GROQ_API_KEY para fallback gratuito) no .env.local."
+    `Todos os provedores de IA falharam em ${options.taskLabel}: ${errors.join(" | ")}`
   );
 }
 
@@ -552,24 +680,28 @@ export async function researchProductWithGemini(input: {
 }): Promise<ResearchedProductData> {
   let groundedNotes = "";
 
-  if (hasGeminiApiKey() && !shouldSkipGemini()) {
+  if (shouldTryGeminiForSearch()) {
     const model = getGeminiModel();
     try {
       const ai = getGeminiClient();
-      const searchResponse = await ai.models.generateContent({
-        model,
-        contents: `Pesquise a ficha técnica oficial e atualizada no Brasil do produto "${input.query}"${
-          input.categoryHint ? ` (categoria sugerida: ${input.categoryHint})` : ""
-        }. Liste nome comercial exato, marca, categoria, faixa de preço aproximada em BRL e as principais especificações técnicas reais (tela, processador, RAM, armazenamento, bateria, câmeras, conectividade, peso, diferenciais). Seja factual e objetivo.`,
-        config: {
-          tools: [{ googleSearch: {} }],
-          temperature: 0.2,
-        },
-      });
+      const searchResponse = await withTimeout(
+        ai.models.generateContent({
+          model,
+          contents: `Pesquise a ficha técnica oficial e atualizada no Brasil do produto "${input.query}"${
+            input.categoryHint ? ` (categoria sugerida: ${input.categoryHint})` : ""
+          }. Liste nome comercial exato, marca, categoria, faixa de preço aproximada em BRL e as principais especificações técnicas reais (tela, processador, RAM, armazenamento, bateria, câmeras, conectividade, peso, diferenciais). Seja factual e objetivo.`,
+          config: {
+            tools: [{ googleSearch: {} }],
+            temperature: 0.2,
+          },
+        }),
+        GEMINI_TIMEOUT_MS,
+        `Gemini Search (${model})`
+      );
       groundedNotes = searchResponse.text?.trim() || "";
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      if (hasGroqApiKey() && shouldTripGeminiCooldown(errMsg)) {
+      if (shouldTripGeminiCooldown(errMsg)) {
         geminiCooldownUntil = Date.now() + GEMINI_COOLDOWN_MS;
       }
       console.warn(

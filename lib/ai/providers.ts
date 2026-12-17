@@ -1,0 +1,426 @@
+export interface JsonSchemaDefinition {
+  type: "object";
+  properties: Record<string, unknown>;
+  required: string[];
+}
+
+export type OpenAiCompatProviderId = "mistral" | "openrouter" | "groq";
+
+interface ProviderSpec {
+  id: OpenAiCompatProviderId;
+  label: string;
+  apiKeyEnv: string;
+  modelEnv: string;
+  defaultModel: string;
+  fallbackModels: string[];
+  chatUrl: string;
+  modelsUrl: string;
+  nonChatPattern: RegExp;
+  onlyFreeModels?: boolean;
+  sendJsonResponseFormat: boolean;
+}
+
+interface OpenAiCompatChatResponse {
+  choices?: Array<{
+    message?: {
+      content?: string | null;
+    };
+  }>;
+  error?: {
+    message?: string;
+    type?: string;
+    code?: string | number;
+  };
+}
+
+interface OpenAiCompatModelsResponse {
+  data?: Array<{
+    id?: string;
+    active?: boolean;
+  }>;
+}
+
+const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
+  mistral: {
+    id: "mistral",
+    label: "Mistral",
+    apiKeyEnv: "MISTRAL_API_KEY",
+    modelEnv: "MISTRAL_MODEL",
+    defaultModel: "mistral-small-latest",
+    fallbackModels: [
+      "mistral-small-latest",
+      "open-mistral-nemo",
+      "ministral-8b-latest",
+    ],
+    chatUrl: "https://api.mistral.ai/v1/chat/completions",
+    modelsUrl: "https://api.mistral.ai/v1/models",
+    nonChatPattern:
+      /embed|moderation|ocr|voxtral|codestral-mamba|pixtral-12b-2409/i,
+    sendJsonResponseFormat: true,
+  },
+  openrouter: {
+    id: "openrouter",
+    label: "OpenRouter",
+    apiKeyEnv: "OPENROUTER_API_KEY",
+    modelEnv: "OPENROUTER_MODEL",
+    defaultModel: "openrouter/free",
+    fallbackModels: [
+      "openrouter/free",
+      "meta-llama/llama-3.3-70b-instruct:free",
+      "mistralai/mistral-small-3.1-24b-instruct:free",
+    ],
+    chatUrl: "https://openrouter.ai/api/v1/chat/completions",
+    modelsUrl: "https://openrouter.ai/api/v1/models",
+    nonChatPattern: /embed|whisper|tts|guard|moderation|vl-7b|vision/i,
+    onlyFreeModels: true,
+    // Nem todo modelo gratuito roteado pelo openrouter/free aceita response_format; o prompt já força JSON puro
+    sendJsonResponseFormat: false,
+  },
+  groq: {
+    id: "groq",
+    label: "Groq",
+    apiKeyEnv: "GROQ_API_KEY",
+    modelEnv: "GROQ_MODEL",
+    defaultModel: "openai/gpt-oss-120b",
+    fallbackModels: [
+      "openai/gpt-oss-120b",
+      "qwen/qwen3.8-27b",
+      "openai/gpt-oss-20b",
+    ],
+    chatUrl: "https://api.groq.com/openai/v1/chat/completions",
+    modelsUrl: "https://api.groq.com/openai/v1/models",
+    nonChatPattern:
+      /whisper|tts|orpheus|guard|safeguard|embed|rerank|moderation|vision-preview/i,
+    sendJsonResponseFormat: true,
+  },
+};
+
+const REQUEST_TIMEOUT_MS = 22000;
+
+const resolvedModelByProvider = new Map<OpenAiCompatProviderId, string>();
+const discoveredModelsByProvider = new Map<OpenAiCompatProviderId, string[]>();
+const providerCooldownUntil = new Map<OpenAiCompatProviderId, number>();
+
+export function hasOpenAiCompatProviderKey(id: OpenAiCompatProviderId): boolean {
+  const spec = PROVIDER_SPECS[id];
+  return Boolean(process.env[spec.apiKeyEnv]?.trim());
+}
+
+export function getOpenAiCompatProviderLabel(
+  id: OpenAiCompatProviderId
+): string {
+  return PROVIDER_SPECS[id].label;
+}
+
+export function getOpenAiCompatProviderModel(
+  id: OpenAiCompatProviderId
+): string {
+  const spec = PROVIDER_SPECS[id];
+  return (
+    resolvedModelByProvider.get(id) ||
+    process.env[spec.modelEnv]?.trim() ||
+    spec.defaultModel
+  );
+}
+
+export function isProviderInCooldown(id: OpenAiCompatProviderId): boolean {
+  const until = providerCooldownUntil.get(id) ?? 0;
+  return Date.now() < until;
+}
+
+export function getProviderCooldownRemainingMs(
+  id: OpenAiCompatProviderId
+): number {
+  const until = providerCooldownUntil.get(id) ?? 0;
+  return Math.max(0, until - Date.now());
+}
+
+function parseJsonResponse<T>(
+  rawText: string,
+  label: string,
+  model: string
+): T {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1)) as T;
+    }
+    throw new Error(`${label} (${model}) não retornou um JSON válido.`);
+  }
+}
+
+function isModelUnavailableError(
+  status: number,
+  code?: string | number,
+  message?: string
+): boolean {
+  const text = `${code ?? ""} ${message ?? ""}`.toLowerCase();
+  return (
+    status === 404 ||
+    text.includes("model_not_found") ||
+    text.includes("model_decommissioned") ||
+    text.includes("does not exist") ||
+    text.includes("decommissioned") ||
+    text.includes("invalid model") ||
+    text.includes("no endpoints found") ||
+    text.includes("not found")
+  );
+}
+
+function isRateLimitError(
+  status: number,
+  code?: string | number,
+  message?: string
+): boolean {
+  const text = `${code ?? ""} ${message ?? ""}`.toLowerCase();
+  return (
+    status === 429 ||
+    text.includes("rate_limit") ||
+    text.includes("rate limit") ||
+    text.includes("too many requests") ||
+    text.includes("tokens per minute") ||
+    text.includes("requests per minute") ||
+    text.includes("capacity exceeded") ||
+    text.includes("temporarily rate-limited")
+  );
+}
+
+function isAuthError(status: number, message?: string): boolean {
+  const text = (message ?? "").toLowerCase();
+  return (
+    status === 401 ||
+    status === 403 ||
+    text.includes("invalid api key") ||
+    text.includes("unauthorized") ||
+    text.includes("authentication")
+  );
+}
+
+function parseRetryAfterMs(
+  headerValue: string | null,
+  message?: string
+): number {
+  if (headerValue) {
+    const seconds = Number.parseFloat(headerValue);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(Math.max(Math.ceil(seconds * 1000) + 500, 5000), 60000);
+    }
+  }
+
+  const msgMatch = message?.match(/try again in\s+(\d+(?:\.\d+)?)\s*s/i);
+  if (msgMatch?.[1]) {
+    const seconds = Number.parseFloat(msgMatch[1]);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(Math.max(Math.ceil(seconds * 1000) + 500, 5000), 60000);
+    }
+  }
+
+  return 20000;
+}
+
+async function discoverActiveModels(
+  spec: ProviderSpec,
+  apiKey: string
+): Promise<string[]> {
+  const cached = discoveredModelsByProvider.get(spec.id);
+  if (cached) return cached;
+
+  try {
+    const response = await fetch(spec.modelsUrl, {
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: "application/json",
+      },
+    });
+    if (!response.ok) return [];
+
+    const payload = (await response
+      .json()
+      .catch(() => ({}))) as OpenAiCompatModelsResponse;
+
+    const ids = (payload.data ?? [])
+      .filter((m) => {
+        if (!m.id || m.active === false) return false;
+        if (spec.nonChatPattern.test(m.id)) return false;
+        if (spec.onlyFreeModels) {
+          return m.id === "openrouter/free" || m.id.endsWith(":free");
+        }
+        return true;
+      })
+      .map((m) => m.id as string);
+
+    const scoreModel = (id: string): number => {
+      const lower = id.toLowerCase();
+      if (lower === "openrouter/free") return 110;
+      if (lower.includes("gpt-oss-120b")) return 100;
+      if (lower.includes("mistral-small-latest")) return 98;
+      if (lower.includes("qwen3.8") || lower.includes("qwen-3")) return 94;
+      if (lower.includes("qwen")) return 85;
+      if (lower.includes("llama-4") || lower.includes("70b")) return 80;
+      if (lower.includes("gpt-oss-20b")) return 75;
+      if (lower.includes("small") || lower.includes("nemo")) return 70;
+      return 50;
+    };
+
+    const sorted = ids.sort((a, b) => scoreModel(b) - scoreModel(a));
+    discoveredModelsByProvider.set(spec.id, sorted);
+    return sorted;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Executa geração estruturada em JSON em provedores compatíveis com OpenAI
+ * (Mistral, OpenRouter :free e Groq), com timeout, descoberta automática de
+ * modelos e cooldown independente em caso de rate limit (429) ou erro de chave.
+ */
+export async function generateStructuredWithOpenAiCompatProvider<T>(
+  id: OpenAiCompatProviderId,
+  options: {
+    prompt: string;
+    schema: JsonSchemaDefinition;
+    temperature?: number;
+    maxTokens?: number;
+  }
+): Promise<T> {
+  const spec = PROVIDER_SPECS[id];
+  const apiKey = process.env[spec.apiKeyEnv]?.trim();
+  if (!apiKey) {
+    throw new Error(`Variável ${spec.apiKeyEnv} não configurada.`);
+  }
+
+  const systemMessage = [
+    "Você é um assistente especialista em tecnologia escrevendo em português do Brasil.",
+    "Responda EXCLUSIVAMENTE com um objeto JSON válido (sem blocos markdown, sem comentários e sem texto fora do JSON).",
+    "Siga rigorosamente a estrutura e os nomes de campos deste JSON Schema:",
+    JSON.stringify(options.schema, null, 2),
+  ].join("\n");
+
+  const temperature = options.temperature ?? 0.35;
+  const maxTokens = options.maxTokens ?? 2048;
+
+  const tried = new Set<string>();
+  const candidates = Array.from(
+    new Set([getOpenAiCompatProviderModel(id), ...spec.fallbackModels])
+  );
+
+  let lastError = `Nenhum modelo disponível em ${spec.label}.`;
+  let rateLimitedRetryMs: number | null = null;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${apiKey}`,
+  };
+
+  if (id === "openrouter") {
+    headers["HTTP-Referer"] =
+      process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000";
+    headers["X-Title"] =
+      process.env.NEXT_PUBLIC_SITE_NAME?.trim() || "ComparaTech";
+  }
+
+  const tryModel = async (model: string): Promise<T | null> => {
+    if (tried.has(model)) return null;
+    tried.add(model);
+
+    const requestBody: Record<string, unknown> = {
+      model,
+      temperature,
+      max_tokens: maxTokens,
+      messages: [
+        { role: "system", content: systemMessage },
+        { role: "user", content: options.prompt },
+      ],
+    };
+
+    if (spec.sendJsonResponseFormat) {
+      requestBody.response_format = { type: "json_object" };
+    }
+
+    const response = await fetch(spec.chatUrl, {
+      method: "POST",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers,
+      body: JSON.stringify(requestBody),
+    });
+
+    const payload = (await response
+      .json()
+      .catch(() => ({}))) as OpenAiCompatChatResponse;
+
+    if (!response.ok) {
+      const errMsg =
+        payload.error?.message || `HTTP ${response.status} em ${spec.label}`;
+      lastError = `${spec.label} (${model}): ${errMsg}`;
+
+      if (isAuthError(response.status, errMsg)) {
+        providerCooldownUntil.set(id, Date.now() + 10 * 60 * 1000);
+        throw new Error(lastError);
+      }
+
+      if (
+        isModelUnavailableError(response.status, payload.error?.code, errMsg)
+      ) {
+        console.warn(
+          `[${spec.label}] Modelo "${model}" indisponível. Tentando próximo...`
+        );
+        return null;
+      }
+
+      if (isRateLimitError(response.status, payload.error?.code, errMsg)) {
+        const retryMs = parseRetryAfterMs(
+          response.headers.get("retry-after"),
+          errMsg
+        );
+        rateLimitedRetryMs =
+          rateLimitedRetryMs === null
+            ? retryMs
+            : Math.min(rateLimitedRetryMs, retryMs);
+        console.warn(
+          `[${spec.label}] Rate limit no modelo "${model}". Tentando próximo modelo/provedor...`
+        );
+        return null;
+      }
+
+      throw new Error(lastError);
+    }
+
+    const content = payload.choices?.[0]?.message?.content;
+    if (!content || !content.trim()) {
+      lastError = `${spec.label} (${model}) retornou resposta vazia.`;
+      return null;
+    }
+
+    resolvedModelByProvider.set(id, model);
+    return parseJsonResponse<T>(content, spec.label, model);
+  };
+
+  for (const model of candidates) {
+    const result = await tryModel(model);
+    if (result !== null) return result;
+  }
+
+  // Descobre modelos ativos (apenas :free no caso da OpenRouter)
+  const discovered = await discoverActiveModels(spec, apiKey);
+  for (const model of discovered.slice(0, 3)) {
+    const result = await tryModel(model);
+    if (result !== null) return result;
+  }
+
+  if (rateLimitedRetryMs !== null) {
+    providerCooldownUntil.set(id, Date.now() + rateLimitedRetryMs);
+  }
+
+  throw new Error(lastError);
+}
