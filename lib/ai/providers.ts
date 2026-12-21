@@ -52,20 +52,20 @@ const PROVIDER_SPECS: Record<OpenAiCompatProviderId, ProviderSpec> = {
     apiKeyEnv: "NVIDIA_API_KEY",
     modelEnv: "NVIDIA_MODEL",
     modelsListEnv: "NVIDIA_MODELS",
-    defaultModel: "meta/llama-3.3-70b-instruct",
+    defaultModel: "nvidia/nemotron-3.5-lightning-30b-a3b",
     fallbackModels: [
+      "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "deepseek-ai/deepseek-v4.1-flash",
       "meta/llama-3.3-70b-instruct",
-      "meta/llama-3.1-70b-instruct",
-      "qwen/qwen2.5-72b-instruct",
     ],
     chatUrl: "https://integrate.api.nvidia.com/v1/chat/completions",
     modelsUrl: "https://integrate.api.nvidia.com/v1/models",
     nonChatPattern:
-      /embed|whisper|tts|guard|moderation|rerank|parse|vision|kosmos|vila|neva|deplot|clip|sdxl|flux|cosmos/i,
+      /embed|whisper|tts|guard|moderation|rerank|parse|vision|kosmos|vila|neva|deplot|clip|sdxl|flux|cosmos|reward|steerlm|retriever/i,
     sendJsonResponseFormat: false,
     timeoutMs: 18000,
-    maxModelsPerCall: 2,
-    allowCatalogDiscovery: false,
+    maxModelsPerCall: 3,
+    allowCatalogDiscovery: true,
   },
   groq: {
     id: "groq",
@@ -146,6 +146,7 @@ export function getProviderCooldownRemainingMs(
 }
 
 function getConfiguredCandidateModels(spec: ProviderSpec): string[] {
+  const cachedWorking = resolvedModelByProvider.get(spec.id);
   const primary = process.env[spec.modelEnv]?.trim();
   const extraRaw = process.env[spec.modelsListEnv]?.trim();
   const extraList = extraRaw
@@ -157,9 +158,13 @@ function getConfiguredCandidateModels(spec: ProviderSpec): string[] {
 
   return Array.from(
     new Set(
-      [primary, ...extraList, spec.defaultModel, ...spec.fallbackModels].filter(
-        (m): m is string => Boolean(m)
-      )
+      [
+        cachedWorking,
+        primary,
+        ...extraList,
+        spec.defaultModel,
+        ...spec.fallbackModels,
+      ].filter((m): m is string => Boolean(m))
     )
   );
 }
@@ -195,10 +200,13 @@ function isModelUnavailableError(
   const text = `${code ?? ""} ${message ?? ""}`.toLowerCase();
   return (
     status === 404 ||
+    status === 410 ||
     text.includes("model_not_found") ||
     text.includes("model_decommissioned") ||
     text.includes("does not exist") ||
     text.includes("decommissioned") ||
+    text.includes("retired") ||
+    text.includes("gone") ||
     text.includes("invalid model") ||
     text.includes("no endpoints found") ||
     text.includes("not found")
@@ -302,6 +310,8 @@ async function discoverActiveModels(
 
     const scoreModel = (id: string): number => {
       const lower = id.toLowerCase();
+      if (lower.includes("nemotron-3.5-lightning")) return 104;
+      if (lower.includes("deepseek-v4.1-flash")) return 102;
       if (lower.includes("gpt-oss-120b")) return 100;
       if (lower.includes("qwen3.8") || lower.includes("qwen-3")) return 96;
       if (lower.includes("llama-4-maverick")) return 94;
@@ -533,8 +543,10 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
         isModelUnavailableError(response.status, payload.error?.code, errMsg)
       ) {
         unavailableModels.add(key);
+        // 404/410 são falhas instantâneas de catálogo; não consomem a cota de tentativas reais
+        attemptsExecuted = Math.max(0, attemptsExecuted - 1);
         console.warn(
-          `[${spec.label}] Modelo "${model}" indisponível. Pulando para próximo modelo...`
+          `[${spec.label}] Modelo "${model}" indisponível (HTTP ${response.status}). Pulando para próximo modelo...`
         );
         return null;
       }
@@ -610,7 +622,7 @@ export async function generateStructuredWithOpenAiCompatProvider<T>(
         !tried.has(model) && !unavailableModels.has(modelKey(id, model))
     );
 
-    for (const model of untriedDiscovered) {
+    for (const model of untriedDiscovered.slice(0, 8)) {
       if (options.signal?.aborted) {
         throw new Error("CANCELLED_BY_RACE");
       }

@@ -63,7 +63,18 @@ async function main() {
   await testProvider("nvidia");
   await testProvider("groq");
 
-  const groqModels = await listActiveProviderModels("groq");
+  const [nvidiaModels, groqModels] = await Promise.all([
+    listActiveProviderModels("nvidia"),
+    listActiveProviderModels("groq"),
+  ]);
+
+  if (nvidiaModels.length > 0) {
+    console.log(
+      `\n  Top modelos ativos na NVIDIA (${nvidiaModels.length} no catálogo):`
+    );
+    console.log(`  ${nvidiaModels.slice(0, 8).join(", ")}`);
+  }
+
   if (groqModels.length > 0) {
     console.log(
       `\n  Pool de modelos de chat ativos na Groq (${groqModels.length} disponíveis para rotação):`
