@@ -2,7 +2,7 @@ export const SITE_NAME =
   process.env.NEXT_PUBLIC_SITE_NAME?.trim() || "DecidaTech";
 
 export const CONTACT_EMAIL =
-  process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || "contato@comparatech.com.br";
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || "comparatech.contato@gmail.com";
 
 function resolveSiteUrl(): string {
   const raw =
