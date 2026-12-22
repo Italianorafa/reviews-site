@@ -1,6 +1,9 @@
 export const SITE_NAME =
   process.env.NEXT_PUBLIC_SITE_NAME?.trim() || "DecidaTech";
 
+export const CONTACT_EMAIL =
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL?.trim() || "contato@comparatech.com.br";
+
 function resolveSiteUrl(): string {
   const raw =
     process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
