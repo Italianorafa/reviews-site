@@ -1,9 +1,18 @@
 export const SITE_NAME =
   process.env.NEXT_PUBLIC_SITE_NAME?.trim() || "DecidaTech";
 
-export const SITE_URL = (
-  process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000"
-).replace(/\/+$/, "");
+function resolveSiteUrl(): string {
+  const raw =
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ||
+    process.env.VERCEL_URL?.trim() ||
+    "http://localhost:3000";
+
+  const withProtocol = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  return withProtocol.replace(/\/+$/, "");
+}
+
+export const SITE_URL = resolveSiteUrl();
 
 export function buildCanonicalUrl(path: string): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
