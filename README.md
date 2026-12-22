@@ -8,7 +8,7 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
 - **Tailwind CSS** (mobile-first, focado em leitura)
 - **Supabase (PostgreSQL + JSONB)**
 - **IA Multi-Modelo 100% Gratuita:** **NVIDIA Build (`meta/llama-3.3-70b-instruct`)** + **Groq com rotação automática multi-modelo** (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, `openai/gpt-oss-20b`, `llama-4`, `llama-3.1-8b-instant` + descoberta automática) e cooldown individual por modelo no rate limit (`429`)
-- **Script CLI de Ingestão** por **URL de produto** (JSON-LD / OpenGraph / tabelas técnicas), **lote JSON/CSV** e **fallback automático via Gemini**
+- **Fontes de Produtos Profissionais:** **Open Icecat** (fichas técnicas oficiais e fotos autorizadas por EAN/GTIN ou Marca+SKU), **Importador de Feeds de Afiliados** (CSV/TSV/XML/JSON nos padrões Awin e Lomadee), **extrator por URL** e fallback via IA
 
 ## Configuração Rápida
 
@@ -24,27 +24,30 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
 
 3. Execute o script SQL [supabase/schema.sql](supabase/schema.sql) no **SQL Editor** do seu projeto Supabase.
 
-4. Ingira seus primeiros produtos via CLI:
-   - **Por URL de produto** (site do fabricante ou loja; se a página bloquear ou tiver poucas specs, o Gemini completa automaticamente):
+4. Ingira e atualize produtos via CLI:
+   - **Por código EAN/GTIN ou Marca + SKU via Open Icecat** (ficha oficial + foto autorizada pelo fabricante):
      ```bash
-     npm run ingest -- "https://www.samsung.com/br/smartphones/galaxy-a/galaxy-a55-5g/" --category smartphones --affiliate "https://amzn.to/seu-link"
+     npm run ingest -- --gtin 8806095515984 --category smartphones --affiliate "https://seu-link-afiliado"
+     npm run ingest -- --brand Logitech --code 910-006561 --category mouses
      ```
-   - **Pelo nome do produto** (fallback direto via Gemini com busca web):
+   - **Por Feed de Afiliados (Awin / Lomadee em CSV, XML ou URL direta):**
+     ```bash
+     # Atualiza preço, estoque e link de afiliado nos produtos existentes (0 chamadas de IA)
+     npm run feed:import -- data/affiliate-feed.example.csv --update-offers
+
+     # Importa novos produtos do feed enriquecendo via Open Icecat (EAN/GTIN) + IA
+     npm run feed:import -- data/affiliate-feed.example.csv --ingest-new --limit 20
+     ```
+   - **Por URL de produto ou nome em lote:**
      ```bash
      npm run ingest -- "Samsung Galaxy A55 5G 256GB" --category smartphones
+     npm run ingest:batch -- data/catalog-br.json --skip-existing
      ```
-   - **Em lote via JSON ou CSV** (use os templates em `data/`):
+   - **Auditoria, reparo e imagens:**
      ```bash
-     npm run ingest:batch -- data/products.example.json
-     npm run ingest:batch -- data/products.example.csv
-     ```
-   - **Sincronizar URLs de imagens (Wikimedia Commons grátis + fallback Serper, ~100 bytes no banco):**
-     ```bash
+     npm run db:audit
+     npm run db:fix
      npm run images:sync
-     ```
-   - **Pré-gerar comparações para SEO (TTFB instantâneo):**
-     ```bash
-     npm run comparisons:pregenerate
      ```
 
 5. Inicie o servidor local:
