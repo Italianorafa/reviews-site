@@ -11,6 +11,7 @@
     "ingest": "tsx scripts/ingest-product.ts",
     "ingest:batch": "tsx scripts/ingest-product.ts --file",
     "feed:import": "tsx scripts/import-affiliate-feed.ts",
+    "affiliates:sync": "tsx scripts/sync-affiliates.ts",
     "images:sync": "tsx scripts/sync-images.ts",
     "db:audit": "tsx scripts/audit-and-fix-products.ts",
     "db:fix": "tsx scripts/audit-and-fix-products.ts --fix",

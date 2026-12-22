@@ -555,7 +555,14 @@ async function ingestSingleProduct(
   const slug = options.slugOverride
     ? slugify(options.slugOverride)
     : slugify(extracted.name);
-  const affiliateUrl = options.affiliateOverride || extracted.affiliateUrl;
+  const amazonTag = process.env.AMAZON_PARTNER_TAG?.trim();
+  const autoAmazonAffiliate = amazonTag
+    ? `https://www.amazon.com.br/s?k=${encodeURIComponent(
+        extracted.name
+      )}&tag=${encodeURIComponent(amazonTag)}`
+    : null;
+  const affiliateUrl =
+    options.affiliateOverride || extracted.affiliateUrl || autoAmazonAffiliate;
   let imageUrl = options.imageOverride || extracted.imageUrl;
 
   if (!imageUrl) {
