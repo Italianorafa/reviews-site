@@ -61,6 +61,7 @@ interface IcecatApiResponse {
 }
 
 export interface IcecatLookupInput {
+  icecatId?: string;
   gtin?: string;
   brand?: string;
   productCode?: string;
@@ -92,8 +93,12 @@ function buildIcecatUrl(
     Language: language,
   });
 
+  const icecatId = input.icecatId?.replace(/\D/g, "");
   const gtin = normalizeGtin(input.gtin);
-  if (gtin) {
+
+  if (icecatId) {
+    params.set("icecat_id", icecatId);
+  } else if (gtin) {
     params.set("GTIN", gtin);
   } else if (input.brand?.trim() && input.productCode?.trim()) {
     params.set("Brand", input.brand.trim());
