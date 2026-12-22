@@ -30,6 +30,10 @@ Site de reviews e comparações de produtos de tecnologia focado em **compradore
      npm run ingest -- --gtin 8806095515984 --category smartphones --affiliate "https://seu-link-afiliado"
      npm run ingest -- --brand Logitech --code 910-006561 --category mouses
      ```
+   - **Ativar links de afiliados Amazon Brasil em todos os produtos (0 chamadas de IA):**
+     ```bash
+     npm run affiliates:sync
+     ```
    - **Por Feed de Afiliados (Awin / Lomadee em CSV, XML ou URL direta):**
      ```bash
      # Atualiza preço, estoque e link de afiliado nos produtos existentes (0 chamadas de IA)

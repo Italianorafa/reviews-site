@@ -113,8 +113,9 @@ export function Footer() {
                 <span>Transparência</span>
               </p>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-                Links parceiros podem gerar comissão sem custo extra para você,
-                mantendo o site gratuito e independente.
+                Como associado da Amazon, o {SITE_NAME} ganha com compras
+                qualificadas. Links de parceiros podem gerar comissão sem custo
+                extra para você.
               </p>
             </div>
           </div>
