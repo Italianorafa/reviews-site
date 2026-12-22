@@ -20,6 +20,13 @@ const FOOTER_CATEGORIES_COL_2 = [
   { label: "Câmeras", href: "/categoria/cameras" },
 ];
 
+const INSTITUTIONAL_LINKS = [
+  { label: "Sobre Nós e Metodologia", href: "/sobre" },
+  { label: "Contato", href: "/contato" },
+  { label: "Política de Privacidade", href: "/politica-de-privacidade" },
+  { label: "Termos de Uso", href: "/termos-de-uso" },
+];
+
 export function Footer() {
   const year = new Date().getFullYear();
 
@@ -81,18 +88,33 @@ export function Footer() {
           </div>
 
           <div>
-            <div className="rounded-2xl border border-slate-200/80 bg-slate-50 p-4">
-              <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-700">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              Institucional & Legal
+            </p>
+            <ul className="mt-3.5 space-y-2 text-sm text-slate-600">
+              {INSTITUTIONAL_LINKS.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="transition-colors hover:text-brand-600"
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+
+            <div className="mt-5 rounded-2xl border border-slate-200/80 bg-slate-50 p-3.5">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-700">
                 <ShieldCheck
                   className="h-4 w-4 text-emerald-600"
                   aria-hidden="true"
                 />
                 <span>Transparência</span>
               </p>
-              <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                Este site pode receber uma pequena comissão quando você compra
-                por links de parceiros, sem nenhum custo extra para você. Isso
-                mantém nossas análises gratuitas e independentes.
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                Links parceiros podem gerar comissão sem custo extra para você,
+                mantendo o site gratuito e independente.
               </p>
             </div>
           </div>
