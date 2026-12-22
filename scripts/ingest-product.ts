@@ -570,11 +570,32 @@ async function ingestSingleProduct(
       name: extracted.name,
       brand: extracted.brand,
       category,
-      source: "auto",
+      icecatId:
+        typeof extracted.specsRaw.icecat_id === "string"
+          ? extracted.specsRaw.icecat_id
+          : null,
+      gtin:
+        typeof extracted.specsRaw.gtin === "string"
+          ? extracted.specsRaw.gtin
+          : null,
+      productCode:
+        typeof extracted.specsRaw.product_code === "string"
+          ? extracted.specsRaw.product_code
+          : null,
+      source: "authorized",
     });
     if (foundImage) {
       imageUrl = foundImage.url;
-      console.log(`[Imagem] URL encontrada via ${foundImage.source}.`);
+      if (foundImage.icecatId && !extracted.specsRaw.icecat_id) {
+        extracted.specsRaw.icecat_id = foundImage.icecatId;
+      }
+      if (foundImage.gtin && !extracted.specsRaw.gtin) {
+        extracted.specsRaw.gtin = foundImage.gtin;
+      }
+      if (foundImage.productCode && !extracted.specsRaw.product_code) {
+        extracted.specsRaw.product_code = foundImage.productCode;
+      }
+      console.log(`[Imagem] URL autorizada encontrada via ${foundImage.source}.`);
     }
   }
 
