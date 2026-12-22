@@ -2,7 +2,11 @@ import { slugify } from "@/lib/utils";
 import type { MercadoLivreRawAttribute, SpecsRaw } from "@/types/database";
 
 export interface ExtractedProductData {
-  source: "url_extractor" | "gemini_fallback";
+  source:
+    | "open_icecat"
+    | "affiliate_feed"
+    | "url_extractor"
+    | "gemini_fallback";
   sourceId: string;
   name: string;
   brand: string;

@@ -13,6 +13,11 @@ import {
   normalizeCategorySlug,
   type ExtractedProductData,
 } from "../lib/sources/url-extractor";
+import {
+  fetchIcecatProduct,
+  hasIcecatCredentials,
+  normalizeGtin,
+} from "../lib/sources/icecat";
 import { findProductImageUrl } from "../lib/sources/image-finder";
 import { slugify } from "../lib/utils";
 import type { AiProfile, MercadoLivreRawAttribute } from "../types/database";
@@ -21,11 +26,14 @@ import type { AiProfile, MercadoLivreRawAttribute } from "../types/database";
 loadEnv({ path: path.resolve(process.cwd(), ".env.local") });
 loadEnv({ path: path.resolve(process.cwd(), ".env") });
 
-type SourceMode = "auto" | "url" | "gemini";
+type SourceMode = "auto" | "icecat" | "url" | "gemini";
 
 interface IngestItemOptions {
   input: string;
   source: SourceMode;
+  gtin?: string;
+  brand?: string;
+  productCode?: string;
   categoryOverride?: string;
   affiliateOverride?: string;
   imageOverride?: string;
@@ -46,6 +54,11 @@ interface BatchRecord {
   input?: string;
   url?: string;
   name?: string;
+  gtin?: string;
+  ean?: string;
+  brand?: string;
+  code?: string;
+  product_code?: string;
   category?: string;
   affiliate?: string;
   affiliate_url?: string;
@@ -63,9 +76,9 @@ interface ResolvedProductWithOptionalProfile {
 function parseSourceMode(raw?: string): SourceMode {
   const val = raw?.trim().toLowerCase();
   if (!val || val === "auto") return "auto";
-  if (val === "url" || val === "gemini") return val;
+  if (val === "icecat" || val === "url" || val === "gemini") return val;
   throw new Error(
-    `Valor inválido para --source: "${raw}". Use: auto, url ou gemini.`
+    `Valor inválido para --source: "${raw}". Use: auto, icecat, url ou gemini.`
   );
 }
 
@@ -80,9 +93,11 @@ function printUsage(): void {
       "  npm run ingest:batch -- data/catalog-br.json --only-category notebooks --skip-existing",
       "",
       "Opções:",
-      "  --file <caminho>            Importa uma lista de produtos (.json ou .csv)",
-      "  --source <auto|url|gemini>  Fonte (padrão: auto = URL -> fallback IA)",
-      "  --category <slug>           Força a categoria (ex: smartphones, notebooks)",
+      "  --file <caminho>                 Importa uma lista de produtos (.json ou .csv)",
+      "  --source <auto|icecat|url|gemini> Fonte (padrão: auto = Icecat -> URL -> IA)",
+      "  --gtin <ean>                     Código de barras EAN/GTIN para buscar no Open Icecat",
+      "  --brand <marca> --code <sku>     Marca + código do fabricante para buscar no Open Icecat",
+      "  --category <slug>                Força a categoria (ex: smartphones, notebooks)",
       "  --only-category <slug>      No modo lote, importa apenas itens desta categoria",
       "  --skip-existing             Pula itens cujo slug já exista no Supabase",
       "  --limit <n>                 No modo lote, limita a quantidade de novos itens importados por execução",
@@ -100,6 +115,9 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
   let source: SourceMode = "auto";
   let categoryOverride: string | undefined;
   let onlyCategory: string | undefined;
+  let gtin: string | undefined;
+  let brand: string | undefined;
+  let productCode: string | undefined;
   let affiliateOverride: string | undefined;
   let imageOverride: string | undefined;
   let slugOverride: string | undefined;
@@ -120,6 +138,15 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
       i += 1;
     } else if (arg === "--only-category" && argv[i + 1]) {
       onlyCategory = normalizeCategorySlug(argv[i + 1]);
+      i += 1;
+    } else if ((arg === "--gtin" || arg === "--ean") && argv[i + 1]) {
+      gtin = argv[i + 1];
+      i += 1;
+    } else if (arg === "--brand" && argv[i + 1]) {
+      brand = argv[i + 1];
+      i += 1;
+    } else if (arg === "--code" && argv[i + 1]) {
+      productCode = argv[i + 1];
       i += 1;
     } else if (arg === "--skip-existing") {
       skipExisting = true;
@@ -160,7 +187,10 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
     };
   }
 
-  const input = positional.join(" ").trim();
+  const input =
+    positional.join(" ").trim() ||
+    gtin ||
+    (brand && productCode ? `${brand} ${productCode}` : "");
   if (!input) {
     printUsage();
     process.exit(1);
@@ -174,6 +204,9 @@ function parseCliArgs(argv: string[]): ParsedCliArgs {
     singleItem: {
       input,
       source,
+      gtin: gtin || normalizeGtin(input) || undefined,
+      brand,
+      productCode,
       categoryOverride,
       affiliateOverride,
       imageOverride,
@@ -278,12 +311,24 @@ function loadBatchItems(
 
   return records
     .map((rec): IngestItemOptions | null => {
-      const input = (rec.url || rec.input || rec.name || "").trim();
+      const gtin = normalizeGtin(rec.gtin || rec.ean) || undefined;
+      const brand = rec.brand?.trim() || undefined;
+      const productCode = (rec.product_code || rec.code)?.trim() || undefined;
+      const input = (
+        rec.url ||
+        rec.input ||
+        rec.name ||
+        gtin ||
+        (brand && productCode ? `${brand} ${productCode}` : "")
+      ).trim();
       if (!input) return null;
 
       return {
         input,
         source: rec.source ? parseSourceMode(rec.source) : defaultSource,
+        gtin,
+        brand,
+        productCode,
         categoryOverride: rec.category?.trim() || undefined,
         affiliateOverride:
           (rec.affiliate || rec.affiliate_url)?.trim() || undefined,
@@ -354,6 +399,49 @@ async function resolveProductData(
 ): Promise<ResolvedProductWithOptionalProfile> {
   if (options.source === "gemini") {
     return fetchFromAiSingleCall(options);
+  }
+
+  const hasIcecatLookup = Boolean(
+    options.gtin || (options.brand && options.productCode)
+  );
+
+  // 1. Open Icecat (ficha técnica oficial + foto autorizada do fabricante)
+  if (hasIcecatLookup && (options.source === "auto" || options.source === "icecat")) {
+    if (hasIcecatCredentials()) {
+      console.log(
+        `[Icecat] Consultando ficha oficial (${
+          options.gtin || `${options.brand} ${options.productCode}`
+        })...`
+      );
+      const icecatData = await fetchIcecatProduct({
+        gtin: options.gtin,
+        brand: options.brand,
+        productCode: options.productCode,
+      });
+
+      if (icecatData) {
+        return { extracted: icecatData };
+      }
+
+      if (options.source === "icecat") {
+        throw new Error(
+          `Produto não encontrado no Open Icecat para "${
+            options.gtin || `${options.brand} ${options.productCode}`
+          }".`
+        );
+      }
+      console.warn(
+        "[Icecat] Produto não está no catálogo aberto do Icecat; tentando próxima fonte..."
+      );
+    } else if (options.source === "icecat") {
+      throw new Error(
+        "Modo --source icecat exige ICECAT_USERNAME no .env.local (cadastre-se grátis em https://icecat.biz)."
+      );
+    }
+  } else if (options.source === "icecat") {
+    throw new Error(
+      "Modo --source icecat exige --gtin <EAN> ou --brand <marca> --code <SKU>."
+    );
   }
 
   const inputIsUrl = isHttpUrl(options.input);

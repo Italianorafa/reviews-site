@@ -37,6 +37,10 @@ export type MercadoLivreRawAttribute = {
 export type SpecsRaw = {
   source?: string;
   source_id?: string;
+  gtin?: string | null;
+  product_code?: string | null;
+  icecat_id?: string | null;
+  merchant_name?: string | null;
   category_id?: string;
   category_name?: string;
   price?: number | null;
