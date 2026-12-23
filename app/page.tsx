@@ -25,7 +25,7 @@ import {
   formatCategoryLabel,
 } from "@/lib/utils";
 
-export const revalidate = 3600;
+export const dynamic = "force-dynamic";
 
 const QUICK_SEARCH_TERMS = [
   "Galaxy A55",
