@@ -157,23 +157,26 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
   return (
     <div className="space-y-14">
-      {/* Hero Editorial */}
+      {/* Hero Editorial com imagem tecnológica */}
       <section
-        className={`relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-slate-900 via-brand-900 to-indigo-950 px-6 text-white shadow-xl sm:px-12 ${
+        data-hero-surface="true"
+        className={`relative overflow-hidden rounded-[2rem] bg-slate-950 px-6 text-white shadow-xl sm:px-12 ${
           searchTerm ? "py-8 sm:py-10" : "py-12 sm:py-16"
         }`}
       >
-        <div className="bg-grid-pattern pointer-events-none absolute inset-0 opacity-30" />
-        <div
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/hero-tech.jpg"
+          alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-brand-500/30 blur-3xl"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right opacity-45 sm:opacity-65 lg:opacity-95"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-sky-500/20 blur-3xl"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/80 to-indigo-950/35"
         />
 
-        <div className="relative z-10 mx-auto max-w-3xl text-center">
+        <div className="relative z-10 mx-auto max-w-2xl text-center lg:mx-0 lg:text-left">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-semibold text-brand-100 backdrop-blur">
             <Sparkles className="h-3.5 w-3.5 text-brand-300" aria-hidden="true" />
             <span>Tecnologia traduzida para a vida real</span>
@@ -183,7 +186,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
             Entenda qual produto comprar em menos de 2 minutos
           </h1>
 
-          <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
+          <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg lg:mx-0">
             Sem siglas confusas e sem notas inventadas. Traduzimos fichas
             técnicas para português claro para você decidir com segurança.
           </p>
@@ -193,7 +196,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           </div>
 
           {searchTerm ? (
-            <div className="mt-4 flex items-center justify-center gap-3 text-sm text-slate-200">
+            <div className="mt-4 flex items-center justify-center gap-3 text-sm text-slate-200 lg:justify-start">
               <span>
                 Mostrando resultados para{" "}
                 <strong className="text-white">
@@ -208,7 +211,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
               </Link>
             </div>
           ) : (
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs lg:justify-start">
               <span className="text-slate-400">Em alta:</span>
               {QUICK_SEARCH_TERMS.map((term) => (
                 <Link
@@ -223,7 +226,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
           )}
 
           {/* Métricas do catálogo */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-white/10 pt-6 text-xs font-medium text-slate-300 sm:text-sm">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-white/10 pt-6 text-xs font-medium text-slate-300 sm:text-sm lg:justify-start">
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2
                 className="h-4 w-4 text-emerald-400"
