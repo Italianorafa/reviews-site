@@ -32,6 +32,7 @@ export function ProductImageWithFallback({
 
   return (
     <div
+      data-studio-surface="true"
       className={`relative flex w-full items-center justify-center overflow-hidden bg-gradient-to-br from-white via-slate-50 to-slate-100/80 p-5 ${className}`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}

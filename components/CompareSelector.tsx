@@ -82,6 +82,7 @@ export function CompareSelector({
   return (
     <section
       id="comparar"
+      data-compare-surface="true"
       className="relative overflow-hidden rounded-3xl border border-brand-200/80 bg-gradient-to-br from-white via-white to-brand-50/60 p-6 shadow-card sm:p-8"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">

@@ -55,6 +55,7 @@ export function ProductVisual({
 
   const editorialFallback = (
     <div
+      data-editorial-visual="true"
       className={`relative flex w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-br ${theme.gradient} p-5 ${className}`}
     >
       <div className="bg-grid-pattern pointer-events-none absolute inset-0 opacity-60" />

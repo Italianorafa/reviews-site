@@ -5,10 +5,19 @@
 @layer base {
   html {
     scroll-behavior: smooth;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   body {
     @apply bg-[#f8fafc] text-slate-900 antialiased selection:bg-brand-100 selection:text-brand-900;
+  }
+
+  html.dark body {
+    @apply bg-[#0b1120] text-slate-100 selection:bg-brand-500/30 selection:text-brand-100;
   }
 
   h1,
@@ -17,6 +26,112 @@
   h4 {
     @apply font-display tracking-tight;
   }
+}
+
+/*
+ * Adaptação consistente do Modo Escuro com especificidade (0,1,1):
+ * vence utilitários claros (0,1,0) mas sempre cede para classes explícitas dark:* (0,2,0),
+ * preservando superfícies de estúdio de produto ([data-studio-surface]) e Hero ([data-hero-surface]).
+ */
+html.dark :where(.bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/85, .bg-white\/80):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *):not([data-hero-surface="true"]):not([data-hero-surface="true"] *)) {
+  background-color: #111827;
+}
+
+html.dark :where(.bg-slate-50, .bg-slate-50\/90, .bg-slate-50\/80, .bg-slate-100):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *):not([data-hero-surface="true"]):not([data-hero-surface="true"] *)) {
+  background-color: #1e293b;
+}
+
+html.dark :where([data-compare-surface="true"]) {
+  background-image: linear-gradient(
+    to bottom right,
+    #111827,
+    #111827,
+    rgba(49, 46, 129, 0.35)
+  );
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+html.dark :where(.bg-brand-50, .bg-brand-50\/70, .bg-brand-50\/60, .bg-brand-100):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *):not([data-hero-surface="true"]):not([data-hero-surface="true"] *)) {
+  background-color: rgba(79, 70, 229, 0.16);
+}
+
+html.dark :where(.bg-emerald-50, .bg-emerald-50\/70):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+
+html.dark :where(.bg-rose-50, .bg-rose-50\/70):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  background-color: rgba(244, 63, 94, 0.14);
+}
+
+html.dark :where(.bg-amber-50, .bg-amber-50\/70):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+html.dark :where(.border-slate-100, .border-slate-200, .border-slate-200\/90, .border-slate-200\/80, .border-slate-300):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  border-color: #1e293b;
+}
+
+html.dark :where(.border-brand-100, .border-brand-200, .border-brand-200\/80):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+html.dark :where(.border-emerald-200, .border-emerald-200\/80):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  border-color: rgba(16, 185, 129, 0.32);
+}
+
+html.dark :where(.border-rose-200):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  border-color: rgba(244, 63, 94, 0.32);
+}
+
+html.dark :where(.text-slate-900, .text-slate-800):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *):not([data-hero-surface="true"]):not([data-hero-surface="true"] *)) {
+  color: #f1f5f9;
+}
+
+html.dark :where(.text-slate-700):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *):not([data-hero-surface="true"]):not([data-hero-surface="true"] *)) {
+  color: #cbd5e1;
+}
+
+html.dark :where(.text-slate-600, .text-slate-500):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *):not([data-hero-surface="true"]):not([data-hero-surface="true"] *)) {
+  color: #94a3b8;
+}
+
+html.dark :where(.text-brand-600, .text-brand-700, .text-brand-800):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  color: #a5b4fc;
+}
+
+html.dark :where(.text-emerald-700, .text-emerald-800):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  color: #6ee7b7;
+}
+
+html.dark :where(.text-rose-700, .text-rose-800):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  color: #fda4af;
+}
+
+html.dark :where(.text-amber-700, .text-amber-800):where(:not([data-studio-surface="true"]):not([data-studio-surface="true"] *)) {
+  color: #fcd34d;
+}
+
+html.dark select,
+html.dark option,
+html.dark optgroup {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
+/* Cabeçalhos temáticos das categorias no modo escuro */
+html.dark :where([data-category-header="true"]) {
+  background-image: linear-gradient(
+    to bottom right,
+    #111827,
+    #1e1b4b,
+    #0f172a
+  );
+  border-color: #1e293b;
+}
+
+/* Editorial fallback do ProductVisual no modo escuro */
+html.dark :where([data-editorial-visual="true"]) {
+  filter: brightness(0.92);
 }
 
 .bg-grid-pattern {

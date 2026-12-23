@@ -113,6 +113,7 @@ export default async function CategoryPage({
 
       {/* Cabeçalho temático da categoria */}
       <header
+        data-category-header="true"
         className={`relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br ${theme.gradient} p-6 shadow-card sm:p-9`}
       >
         <div className="bg-grid-pattern pointer-events-none absolute inset-0 opacity-40" />
