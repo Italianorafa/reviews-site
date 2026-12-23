@@ -16,6 +16,7 @@ import type { AiProfile, Product, SpecsRaw } from "@/types/database";
 export interface DiscoveryValidationResult {
   valid: boolean;
   cleanedQuery: string;
+  needsDisambiguation?: boolean;
   reason?: string;
 }
 
@@ -157,8 +158,9 @@ export function validateDiscoveryQuery(rawQuery: string): DiscoveryValidationRes
     return {
       valid: false,
       cleanedQuery: cleaned,
+      needsDisambiguation: true,
       reason:
-        "Essa busca é muito genérica. Informe a marca e o modelo exato (ex.: Samsung Galaxy S25, JBL Flip 6 ou Dell U2723QE).",
+        "Essa busca é ampla demais para um único produto. Escolha um dos modelos sugeridos abaixo!",
     };
   }
 
@@ -166,8 +168,9 @@ export function validateDiscoveryQuery(rawQuery: string): DiscoveryValidationRes
     return {
       valid: false,
       cleanedQuery: cleaned,
+      needsDisambiguation: true,
       reason:
-        "Informe a marca e o modelo juntos (ex.: Logitech K120, Apple iPhone 16 ou Sony WH-1000XM5).",
+        "O nome está incompleto. Escolha abaixo qual modelo exato você está procurando!",
     };
   }
 
@@ -294,6 +297,13 @@ export async function discoverAndSaveProduct(
       );
     }
   } else {
+    // Se era um código de barras puro e não estava no Open Icecat, não tenta adivinhar via IA
+    if (/^\d{8,14}$/.test(query)) {
+      throw new Error(
+        `O código de barras "${query}" não foi encontrado na base aberta do Open Icecat. Digite a marca ou parte do nome do produto para ver sugestões de modelos.`
+      );
+    }
+
     // 3. Fallback: produto fora do Open Icecat (ex.: Apple, Nintendo, lançamentos muito recentes)
     discoverySource = "ai_with_official_assets";
     const generated = await generateCompleteProductWithAi({ query });

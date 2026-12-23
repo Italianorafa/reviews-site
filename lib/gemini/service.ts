@@ -607,3 +607,102 @@ Regras obrigatórias:
     aiProfile,
   };
 }
+
+export interface AiSuggestedModel {
+  name: string;
+  brand: string;
+  category: string;
+  short_hint: string;
+}
+
+const modelSuggestionsJsonSchema: JsonSchemaDefinition = {
+  type: "object",
+  properties: {
+    suggestions: {
+      type: "array",
+      description:
+        "Lista de 4 a 5 modelos reais e populares no Brasil que correspondem à busca incompleta do usuário.",
+      items: {
+        type: "object",
+        properties: {
+          name: {
+            type: "string",
+            description:
+              "Nome completo oficial do modelo (marca + linha + versão, ex.: Logitech G502 HERO, Samsung Galaxy A55 5G 256GB).",
+          },
+          brand: { type: "string" },
+          category: { type: "string" },
+          short_hint: {
+            type: "string",
+            description:
+              "Frase bem curta (máximo 90 caracteres) explicando o diferencial deste modelo em linguagem simples.",
+          },
+        },
+        required: ["name", "brand", "category", "short_hint"],
+      },
+    },
+  },
+  required: ["suggestions"],
+};
+
+interface RawSuggestionsResponse {
+  suggestions?: Array<Partial<AiSuggestedModel>>;
+}
+
+/**
+ * Quando o usuário não sabe o nome completo do produto (ex.: "mouse vertical",
+ * "g502", "iphone 16", "celular bom para fotos"), sugere 4 a 5 modelos reais
+ * específicos vendidos no Brasil para o usuário escolher com 1 clique.
+ */
+export async function suggestProductModelsWithAi(
+  rawQuery: string
+): Promise<AiSuggestedModel[]> {
+  const prompt = `
+Você é um assistente de compras de tecnologia no Brasil.
+Um usuário pesquisou "${rawQuery}" mas pode não saber o nome completo ou exato do modelo.
+
+Devolva entre 4 e 5 modelos REAIS, específicos e populares no Brasil que correspondem melhor a essa busca.
+Regras:
+1. Cada item deve ter o nome completo oficial com Marca + Modelo exato (ex.: "Logitech MX Vertical", "Samsung Galaxy S24 FE 128GB", "Sony WH-1000XM4").
+2. Não invente modelos que não existem; priorize modelos reais amplamente vendidos no Brasil.
+3. Em "short_hint", escreva uma frase curtíssima (máx. 85 caracteres) em português simples dizendo o destaque daquele modelo para ajudar a pessoa a reconhecer qual é o certo.
+4. Em "category", use uma das categorias: smartphones, notebooks, fones-de-ouvido, smartwatches, tablets, monitores, smart-tvs, caixas-de-som, teclados, mouses, consoles, cameras.
+5. Responda apenas no schema JSON solicitado.
+`.trim();
+
+  const parsed = await generateStructuredJsonWithFallback<RawSuggestionsResponse>(
+    {
+      taskLabel: "suggest_models",
+      prompt,
+      jsonSchema: modelSuggestionsJsonSchema,
+      temperature: 0.3,
+      maxTokens: 700,
+    }
+  );
+
+  const seen = new Set<string>();
+  const cleaned: AiSuggestedModel[] = [];
+
+  for (const item of parsed.suggestions ?? []) {
+    const name = item.name?.trim();
+    const brand = item.brand?.trim();
+    const category = item.category?.trim() || "tecnologia";
+    const shortHint = item.short_hint?.trim();
+
+    if (!name || !brand || name.length < 3) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    cleaned.push({
+      name,
+      brand,
+      category,
+      short_hint: shortHint || `Modelo oficial da ${brand}.`,
+    });
+
+    if (cleaned.length >= 5) break;
+  }
+
+  return cleaned;
+}

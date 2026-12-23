@@ -84,6 +84,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: false,
+        needsDisambiguation: Boolean(validation.needsDisambiguation),
         error: validation.reason || "Informe marca e modelo válidos.",
       },
       { status: 400 }
