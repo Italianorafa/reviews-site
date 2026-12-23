@@ -29,6 +29,7 @@ export const CANONICAL_CATEGORIES = [
   "teclados",
   "mouses",
   "consoles",
+  "controles-e-acessorios",
   "cameras",
 ] as const;
 
@@ -167,12 +168,19 @@ export function normalizeCategorySlug(rawCategory: string): string {
     return "cameras";
   }
   if (
+    normalized.includes("controle") ||
+    normalized.includes("controller") ||
+    normalized.includes("gamepad") ||
+    normalized.includes("joystick") ||
+    normalized.includes("joy-con")
+  ) {
+    return "controles-e-acessorios";
+  }
+  if (
     normalized.includes("console") ||
     normalized.includes("consola") ||
     normalized.includes("videogame") ||
-    normalized.includes("videojogo") ||
-    normalized.includes("gamepad") ||
-    normalized.includes("controle-de-jogo")
+    normalized.includes("videojogo")
   ) {
     return "consoles";
   }
@@ -184,9 +192,15 @@ const PRODUCT_NAME_CATEGORY_RULES: Array<{
   patterns: RegExp[];
 }> = [
   {
+    category: "controles-e-acessorios",
+    patterns: [
+      /\b(pro controller|dualshock|dualsense|joy-con|gamepad|joystick|wireless controller|controle sem fio|controle com fio)\b/i,
+    ],
+  },
+  {
     category: "consoles",
     patterns: [
-      /\b(playstation|ps5|ps4|xbox|nintendo switch|steam deck|rog ally|playstation portal|dualshock|dualsense|pro controller)\b/i,
+      /\b(playstation|ps5|ps4|xbox|nintendo switch|steam deck|rog ally|playstation portal)\b/i,
     ],
   },
   {

@@ -98,6 +98,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   mouses: "Mouses",
   cameras: "Câmeras",
   consoles: "Consoles",
+  "controles-e-acessorios": "Controles e Acessórios",
   perifericos: "Periféricos",
   tecnologia: "Tecnologia",
 };

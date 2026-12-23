@@ -126,6 +126,15 @@ const CATEGORY_THEMES: Record<string, CategoryTheme> = {
     badgeText: "text-rose-700",
     ringColor: "ring-rose-200/70",
   },
+  "controles-e-acessorios": {
+    icon: Gamepad2,
+    gradient: "from-fuchsia-50 via-rose-50 to-purple-100/70",
+    iconBg: "bg-fuchsia-100/80",
+    iconColor: "text-fuchsia-600",
+    badgeBg: "bg-fuchsia-50",
+    badgeText: "text-fuchsia-700",
+    ringColor: "ring-fuchsia-200/70",
+  },
   cameras: {
     icon: Camera,
     gradient: "from-amber-50 via-yellow-50 to-orange-100/60",

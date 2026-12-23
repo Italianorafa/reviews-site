@@ -666,7 +666,7 @@ Regras:
 1. Cada item deve ter o nome completo oficial com Marca + Modelo exato (ex.: "Logitech MX Vertical", "Samsung Galaxy S24 FE 128GB", "Sony WH-1000XM4").
 2. Não invente modelos que não existem; priorize modelos reais amplamente vendidos no Brasil.
 3. Em "short_hint", escreva uma frase curtíssima (máx. 85 caracteres) em português simples dizendo o destaque daquele modelo para ajudar a pessoa a reconhecer qual é o certo.
-4. Em "category", use uma das categorias: smartphones, notebooks, fones-de-ouvido, smartwatches, tablets, monitores, smart-tvs, caixas-de-som, teclados, mouses, consoles, cameras.
+4. Em "category", use uma das categorias: smartphones, notebooks, fones-de-ouvido, smartwatches, tablets, monitores, smart-tvs, caixas-de-som, teclados, mouses, consoles, controles-e-acessorios, cameras.
 5. Responda apenas no schema JSON solicitado.
 `.trim();
 
