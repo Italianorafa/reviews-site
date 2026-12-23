@@ -10,6 +10,7 @@ import {
 import { AdSlot } from "@/components/AdSlot";
 import { CategoryIcon, getCategoryTheme } from "@/components/CategoryIcon";
 import { CompareSelector } from "@/components/CompareSelector";
+import { OnDemandProductDiscovery } from "@/components/OnDemandProductDiscovery";
 import { ProductCard } from "@/components/ProductCard";
 import { SearchBar } from "@/components/SearchBar";
 import {
@@ -258,47 +259,37 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         </div>
 
         {filteredProducts.length > 0 ? (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredProducts.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
+          <>
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredProducts.map((product) => (
+                <ProductCard key={product.id} product={product} />
+              ))}
+            </div>
+            {searchTerm ? (
+              <OnDemandProductDiscovery query={searchTerm} variant="compact" />
+            ) : null}
+          </>
+        ) : searchTerm ? (
+          <OnDemandProductDiscovery query={searchTerm} variant="empty" />
         ) : (
           <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-card">
             <p className="text-base font-bold text-slate-900">
-              {searchTerm
-                ? "Nenhum produto encontrado para essa busca."
-                : "Nenhum produto cadastrado ainda."}
+              Nenhum produto cadastrado ainda.
             </p>
             <p className="mt-2 text-sm text-slate-600">
-              {searchTerm ? (
-                <>
-                  Tente outro termo ou{" "}
-                  <Link
-                    href="/"
-                    className="font-semibold text-brand-600 hover:underline"
-                  >
-                    veja todos os produtos
-                  </Link>
-                  .
-                </>
-              ) : (
-                <>
-                  Configure o{" "}
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5">
-                    .env.local
-                  </code>
-                  , rode{" "}
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5">
-                    supabase/schema.sql
-                  </code>{" "}
-                  e execute{" "}
-                  <code className="rounded bg-slate-100 px-1.5 py-0.5">
-                    npm run ingest:batch -- data/catalog-br.json
-                  </code>{" "}
-                  para adicionar seus primeiros reviews.
-                </>
-              )}
+              Configure o{" "}
+              <code className="rounded bg-slate-100 px-1.5 py-0.5">
+                .env.local
+              </code>
+              , rode{" "}
+              <code className="rounded bg-slate-100 px-1.5 py-0.5">
+                supabase/schema.sql
+              </code>{" "}
+              e execute{" "}
+              <code className="rounded bg-slate-100 px-1.5 py-0.5">
+                npm run ingest:batch -- data/catalog-br.json
+              </code>{" "}
+              para adicionar seus primeiros reviews.
             </p>
           </div>
         )}
