@@ -81,10 +81,88 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       getRecentComparisons(6),
     ]);
 
+  const productsSection = (
+    <section
+      id="resultados-busca"
+      aria-labelledby="produtos-heading"
+      className="scroll-mt-24"
+    >
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2
+            id="produtos-heading"
+            className="text-2xl font-extrabold text-slate-900"
+          >
+            {searchTerm
+              ? `Resultados para "${searchTerm}" (${filteredProducts.length})`
+              : "Análises recentes"}
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            {searchTerm
+              ? filteredProducts.length > 0
+                ? `Encontramos ${filteredProducts.length} ${
+                    filteredProducts.length === 1 ? "produto" : "produtos"
+                  } no catálogo.`
+                : "Não está cadastrado ainda — você pode consultar a base oficial abaixo."
+              : "Fichas técnicas traduzidas para o que realmente importa no dia a dia."}
+          </p>
+        </div>
+        {searchTerm ? (
+          <Link
+            href="/"
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
+          >
+            Limpar busca
+          </Link>
+        ) : null}
+      </div>
+
+      {filteredProducts.length > 0 ? (
+        <>
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredProducts.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+          {searchTerm ? (
+            <OnDemandProductDiscovery query={searchTerm} variant="compact" />
+          ) : null}
+        </>
+      ) : searchTerm ? (
+        <OnDemandProductDiscovery query={searchTerm} variant="empty" />
+      ) : (
+        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-card">
+          <p className="text-base font-bold text-slate-900">
+            Nenhum produto cadastrado ainda.
+          </p>
+          <p className="mt-2 text-sm text-slate-600">
+            Configure o{" "}
+            <code className="rounded bg-slate-100 px-1.5 py-0.5">
+              .env.local
+            </code>
+            , rode{" "}
+            <code className="rounded bg-slate-100 px-1.5 py-0.5">
+              supabase/schema.sql
+            </code>{" "}
+            e execute{" "}
+            <code className="rounded bg-slate-100 px-1.5 py-0.5">
+              npm run ingest:batch -- data/catalog-br.json
+            </code>{" "}
+            para adicionar seus primeiros reviews.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+
   return (
     <div className="space-y-14">
       {/* Hero Editorial */}
-      <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-slate-900 via-brand-900 to-indigo-950 px-6 py-12 text-white shadow-xl sm:px-12 sm:py-16">
+      <section
+        className={`relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-slate-900 via-brand-900 to-indigo-950 px-6 text-white shadow-xl sm:px-12 ${
+          searchTerm ? "py-8 sm:py-10" : "py-12 sm:py-16"
+        }`}
+      >
         <div className="bg-grid-pattern pointer-events-none absolute inset-0 opacity-30" />
         <div
           aria-hidden="true"
@@ -174,6 +252,9 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         </div>
       </section>
 
+      {/* Quando há busca ativa, exibe os resultados (e busca sob demanda) imediatamente logo abaixo do Hero */}
+      {searchTerm ? productsSection : null}
+
       {/* Seletor Rápido: Compare dois produtos */}
       <CompareSelector products={compareOptions} />
 
@@ -238,62 +319,8 @@ export default async function HomePage({ searchParams }: HomePageProps) {
         )}
       </section>
 
-      {/* Lista de Produtos */}
-      <section aria-labelledby="produtos-heading">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h2
-              id="produtos-heading"
-              className="text-2xl font-extrabold text-slate-900"
-            >
-              {searchTerm
-                ? `Produtos encontrados (${filteredProducts.length})`
-                : "Análises recentes"}
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              {searchTerm
-                ? `Exibindo resultados compatíveis com "${searchTerm}".`
-                : "Fichas técnicas traduzidas para o que realmente importa no dia a dia."}
-            </p>
-          </div>
-        </div>
-
-        {filteredProducts.length > 0 ? (
-          <>
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredProducts.map((product) => (
-                <ProductCard key={product.id} product={product} />
-              ))}
-            </div>
-            {searchTerm ? (
-              <OnDemandProductDiscovery query={searchTerm} variant="compact" />
-            ) : null}
-          </>
-        ) : searchTerm ? (
-          <OnDemandProductDiscovery query={searchTerm} variant="empty" />
-        ) : (
-          <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-card">
-            <p className="text-base font-bold text-slate-900">
-              Nenhum produto cadastrado ainda.
-            </p>
-            <p className="mt-2 text-sm text-slate-600">
-              Configure o{" "}
-              <code className="rounded bg-slate-100 px-1.5 py-0.5">
-                .env.local
-              </code>
-              , rode{" "}
-              <code className="rounded bg-slate-100 px-1.5 py-0.5">
-                supabase/schema.sql
-              </code>{" "}
-              e execute{" "}
-              <code className="rounded bg-slate-100 px-1.5 py-0.5">
-                npm run ingest:batch -- data/catalog-br.json
-              </code>{" "}
-              para adicionar seus primeiros reviews.
-            </p>
-          </div>
-        )}
-      </section>
+      {/* Lista de Produtos (posição padrão quando não há busca ativa) */}
+      {!searchTerm ? productsSection : null}
 
       {/* Comparações Recentes */}
       {recentComparisons.length > 0 ? (

@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { AdSlot } from "@/components/AdSlot";
 import { CategoryIcon, getCategoryTheme } from "@/components/CategoryIcon";
 import { CompareSelector } from "@/components/CompareSelector";
+import { OnDemandProductDiscovery } from "@/components/OnDemandProductDiscovery";
 import { ProductCard } from "@/components/ProductCard";
 import { SearchBar } from "@/components/SearchBar";
 import { getCompareOptions, getProductsList } from "@/lib/supabase/queries";
@@ -58,6 +59,43 @@ export default async function CategoryPage({
       limit: 100,
     }),
   ]);
+
+  const productsSection = (
+    <section
+      id="resultados-busca"
+      aria-label={`Produtos na categoria ${categoryLabel}`}
+      className="scroll-mt-24"
+    >
+      {filteredProducts.length > 0 ? (
+        <>
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredProducts.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+          {searchTerm ? (
+            <OnDemandProductDiscovery query={searchTerm} variant="compact" />
+          ) : null}
+        </>
+      ) : searchTerm ? (
+        <OnDemandProductDiscovery query={searchTerm} variant="empty" />
+      ) : (
+        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-card">
+          <p className="text-base font-bold text-slate-900">
+            Nenhum produto encontrado em {categoryLabel}.
+          </p>
+          <p className="mt-2 text-sm text-slate-600">
+            <Link
+              href="/"
+              className="font-semibold text-brand-600 hover:underline"
+            >
+              Voltar para a página inicial
+            </Link>
+          </p>
+        </div>
+      )}
+    </section>
+  );
 
   return (
     <div className="space-y-9">
@@ -114,6 +152,9 @@ export default async function CategoryPage({
         </div>
       </header>
 
+      {/* Quando há busca ativa na categoria, exibe resultados + busca sob demanda logo abaixo do cabeçalho */}
+      {searchTerm ? productsSection : null}
+
       {/* Comparador filtrado para a categoria */}
       {compareOptions.length >= 2 ? (
         <CompareSelector
@@ -124,31 +165,8 @@ export default async function CategoryPage({
 
       <AdSlot variant="leaderboard" />
 
-      {/* Grid de produtos */}
-      {filteredProducts.length > 0 ? (
-        <section aria-label={`Produtos na categoria ${categoryLabel}`}>
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredProducts.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
-          </div>
-        </section>
-      ) : (
-        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-card">
-          <p className="text-base font-bold text-slate-900">
-            Nenhum produto encontrado em {categoryLabel}
-            {searchTerm ? ` para "${searchTerm}"` : ""}.
-          </p>
-          <p className="mt-2 text-sm text-slate-600">
-            <Link
-              href={`/categoria/${normalizedCategory}`}
-              className="font-semibold text-brand-600 hover:underline"
-            >
-              Ver todos os modelos de {categoryLabel}
-            </Link>
-          </p>
-        </div>
-      )}
+      {/* Grid de produtos (posição padrão quando não há filtro ativo) */}
+      {!searchTerm ? productsSection : null}
     </div>
   );
 }
