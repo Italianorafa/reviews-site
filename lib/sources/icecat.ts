@@ -72,6 +72,17 @@ export function hasIcecatCredentials(): boolean {
 }
 
 /**
+ * Extrai o `icecat_id` de uma URL oficial do catálogo Icecat, ex.:
+ * https://icecat.biz/p/logitech/920-004423/keyboards-k120-14319544.html -> "14319544"
+ */
+export function extractIcecatIdFromUrl(url: string): string | null {
+  const match = url.match(
+    /icecat\.biz\/(?:[a-z-]+\/)?p\/[^/]+\/[^/]+\/[^/?#]+-(\d+)\.html/i
+  );
+  return match?.[1] ?? null;
+}
+
+/**
  * Normaliza um código EAN/GTIN (remove espaços/hífens e valida 8 a 14 dígitos).
  */
 export function normalizeGtin(raw?: string | null): string | null {
@@ -276,4 +287,106 @@ export async function fetchIcecatProduct(
       attributes,
     },
   };
+}
+
+interface SerperIcecatSearchResponse {
+  organic?: Array<{
+    title?: string;
+    link?: string;
+  }>;
+}
+
+function normalizeQueryText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function queryMatchesIcecatCandidate(
+  query: string,
+  candidateText: string
+): boolean {
+  const tokens = normalizeQueryText(query)
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .split(/\s+/)
+    .filter((token) => token.length >= 2);
+
+  if (tokens.length === 0) return false;
+
+  const normalizedCandidate = normalizeQueryText(candidateText);
+  const matched = tokens.filter((t) => normalizedCandidate.includes(t)).length;
+  return matched / tokens.length >= 0.6;
+}
+
+/**
+ * Busca um produto completo no Open Icecat a partir de:
+ * - Código de barras EAN/GTIN (consulta direta), ou
+ * - Nome/modelo do produto (localiza a página oficial em `icecat.biz/p` via Serper
+ *   e baixa ficha técnica oficial + foto autorizada pela API `live.icecat.biz/api/`).
+ */
+export async function findIcecatProductByQuery(
+  rawQuery: string
+): Promise<ExtractedProductData | null> {
+  if (!hasIcecatCredentials()) {
+    return null;
+  }
+
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return null;
+
+  // Se o usuário informou um código de barras EAN/GTIN puro, consulta direto
+  const pureDigits = trimmed.replace(/[\s-]/g, "");
+  if (/^\d{8,14}$/.test(pureDigits)) {
+    const gtin = normalizeGtin(pureDigits);
+    if (gtin) {
+      return fetchIcecatProduct({ gtin });
+    }
+  }
+
+  const serperKey = process.env.SERPER_API_KEY?.trim();
+  if (!serperKey) {
+    return null;
+  }
+
+  try {
+    const response = await fetch("https://google.serper.dev/search", {
+      method: "POST",
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        "X-API-KEY": serperKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        q: `site:icecat.biz/p ${trimmed}`,
+        num: 6,
+      }),
+    });
+
+    if (!response.ok) return null;
+    const payload = (await response.json()) as SerperIcecatSearchResponse;
+
+    for (const item of payload.organic ?? []) {
+      if (!item.link) continue;
+      const icecatId = extractIcecatIdFromUrl(item.link);
+      if (!icecatId) continue;
+
+      const candidateText = `${item.title ?? ""} ${item.link}`;
+      if (!queryMatchesIcecatCandidate(trimmed, candidateText)) {
+        continue;
+      }
+
+      const product = await fetchIcecatProduct({ icecatId });
+      if (product) {
+        return product;
+      }
+    }
+  } catch (err) {
+    console.warn(
+      "[Icecat] Erro ao pesquisar produto por nome:",
+      err instanceof Error ? err.message : String(err)
+    );
+  }
+
+  return null;
 }
