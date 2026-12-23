@@ -20,6 +20,20 @@ const jakarta = Plus_Jakarta_Sans({
   display: "swap",
 });
 
+const THEME_INIT_SCRIPT = `
+(function () {
+  try {
+    var saved = localStorage.getItem('comparatech_theme');
+    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (saved === 'dark' || (!saved && prefersDark)) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  } catch (e) {}
+})();
+`;
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
@@ -36,6 +50,21 @@ export const metadata: Metadata = {
     locale: "pt_BR",
     siteName: SITE_NAME,
     url: SITE_URL,
+    images: [
+      {
+        url: "/images/hero-tech.jpg",
+        width: 1200,
+        height: 675,
+        alt: `${SITE_NAME} — Tecnologia traduzida para a vida real`,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${SITE_NAME} — Reviews e Comparações de Tecnologia`,
+    description:
+      "Compare smartphones, notebooks, fones e eletrônicos sem complicação.",
+    images: ["/images/hero-tech.jpg"],
   },
   robots: {
     index: true,
@@ -51,8 +80,15 @@ export default function RootLayout({
   const adsenseClientId = process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID;
 
   return (
-    <html lang="pt-BR" className={`${inter.variable} ${jakarta.variable}`}>
-      <body className="flex min-h-screen flex-col font-sans">
+    <html
+      lang="pt-BR"
+      suppressHydrationWarning
+      className={`${inter.variable} ${jakarta.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="flex min-h-screen flex-col font-sans transition-colors duration-200">
         {adsenseClientId ? (
           <Script
             id="google-adsense"
