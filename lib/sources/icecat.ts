@@ -1,5 +1,5 @@
 import {
-  normalizeCategorySlug,
+  inferCanonicalCategory,
   type ExtractedProductData,
 } from "@/lib/sources/url-extractor";
 import type { MercadoLivreRawAttribute } from "@/types/database";
@@ -270,7 +270,11 @@ export async function fetchIcecatProduct(
     sourceId: String(info.IcecatId ?? gtin ?? productCode ?? rawTitle),
     name: rawTitle,
     brand,
-    category: normalizeCategorySlug(rawCategory),
+    category: inferCanonicalCategory({
+      name: rawTitle,
+      brand,
+      rawCategory,
+    }),
     imageUrl,
     affiliateUrl: null,
     inStock: true,

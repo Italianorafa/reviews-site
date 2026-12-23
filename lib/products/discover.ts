@@ -8,7 +8,7 @@ import {
   normalizeGtin,
 } from "@/lib/sources/icecat";
 import { findProductImageUrl } from "@/lib/sources/image-finder";
-import { normalizeCategorySlug } from "@/lib/sources/url-extractor";
+import { inferCanonicalCategory } from "@/lib/sources/url-extractor";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { slugify } from "@/lib/utils";
 import type { AiProfile, Product, SpecsRaw } from "@/types/database";
@@ -269,7 +269,11 @@ export async function discoverAndSaveProduct(
     discoverySource = "open_icecat";
     name = icecatData.name;
     brand = icecatData.brand;
-    category = normalizeCategorySlug(icecatData.category);
+    category = inferCanonicalCategory({
+      name,
+      brand,
+      rawCategory: icecatData.category,
+    });
     imageUrl = icecatData.imageUrl;
     specsRaw = icecatData.specsRaw;
 
@@ -320,7 +324,11 @@ export async function discoverAndSaveProduct(
 
     name = generated.name;
     brand = generated.brand;
-    category = normalizeCategorySlug(generated.category);
+    category = inferCanonicalCategory({
+      name,
+      brand,
+      rawCategory: generated.category,
+    });
     aiProfile = generated.aiProfile;
     specsRaw = {
       source: "gemini_fallback",

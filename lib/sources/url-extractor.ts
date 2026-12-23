@@ -17,19 +17,61 @@ export interface ExtractedProductData {
   specsRaw: SpecsRaw;
 }
 
+export const CANONICAL_CATEGORIES = [
+  "smartphones",
+  "notebooks",
+  "fones-de-ouvido",
+  "smartwatches",
+  "tablets",
+  "monitores",
+  "smart-tvs",
+  "caixas-de-som",
+  "teclados",
+  "mouses",
+  "consoles",
+  "cameras",
+] as const;
+
+export type CanonicalCategory = (typeof CANONICAL_CATEGORIES)[number];
+
+const CANONICAL_CATEGORY_SET = new Set<string>(CANONICAL_CATEGORIES);
+
+export function isCanonicalCategory(category: string): boolean {
+  return CANONICAL_CATEGORY_SET.has(category);
+}
+
+/**
+ * Converte nomes de categoria vindos do Open Icecat (PT-PT, PT-BR, EN) ou IA
+ * para um dos 12 slugs canônicos do ComparaTech.
+ */
 export function normalizeCategorySlug(rawCategory: string): string {
   const normalized = slugify(rawCategory);
+  if (!normalized) return "tecnologia";
+
+  if (CANONICAL_CATEGORY_SET.has(normalized)) {
+    return normalized;
+  }
+
   if (
     normalized.includes("celular") ||
     normalized.includes("smartphone") ||
-    normalized.includes("telefone")
+    normalized.includes("telefone") ||
+    normalized.includes("telemovel") ||
+    normalized.includes("telemoveis") ||
+    normalized.includes("mobile-phone")
   ) {
     return "smartphones";
   }
   if (
     normalized.includes("notebook") ||
     normalized.includes("laptop") ||
-    normalized.includes("computador-portatil")
+    normalized.includes("computador-portatil") ||
+    normalized.includes("computadores-portateis") ||
+    normalized.includes("portateis") ||
+    normalized.includes("portatil") ||
+    normalized.includes("ultrabook") ||
+    normalized.includes("chromebook") ||
+    normalized.includes("macbook")
   ) {
     return "notebooks";
   }
@@ -38,42 +80,207 @@ export function normalizeCategorySlug(rawCategory: string): string {
     normalized.includes("headphone") ||
     normalized.includes("earphone") ||
     normalized.includes("earbud") ||
-    normalized.includes("headset")
+    normalized.includes("headset") ||
+    normalized.includes("auscultador") ||
+    normalized.includes("auricular")
   ) {
     return "fones-de-ouvido";
   }
-  if (normalized.includes("smartwatch") || normalized.includes("relogio")) {
+  if (
+    normalized.includes("smartwatch") ||
+    normalized.includes("relogio") ||
+    normalized.includes("pulseira") ||
+    normalized.includes("rastreador-de-atividade") ||
+    normalized.includes("fitness-tracker") ||
+    normalized.includes("wearable")
+  ) {
     return "smartwatches";
   }
-  if (normalized.includes("tablet") || normalized.includes("ipad")) {
+  if (
+    normalized.includes("tablet") ||
+    normalized.includes("ipad") ||
+    normalized.includes("e-reader") ||
+    normalized.includes("ebook") ||
+    normalized.includes("leitor-de-livro") ||
+    normalized.includes("leitores-de-livro") ||
+    normalized.includes("kindle")
+  ) {
     return "tablets";
   }
-  if (normalized.includes("monitor")) {
+  if (
+    normalized.includes("monitor") ||
+    normalized.includes("ecra") ||
+    normalized.includes("display")
+  ) {
     return "monitores";
   }
-  if (normalized.includes("tv") || normalized.includes("televisor")) {
+  if (
+    normalized.includes("smart-tv") ||
+    normalized === "tv" ||
+    normalized === "tvs" ||
+    normalized.includes("televisor") ||
+    normalized.includes("televisao") ||
+    normalized.includes("television")
+  ) {
     return "smart-tvs";
   }
   if (
     normalized.includes("caixa-de-som") ||
+    normalized.includes("caixas-de-som") ||
     normalized.includes("speaker") ||
-    normalized.includes("soundbar")
+    normalized.includes("soundbar") ||
+    normalized.includes("coluna") ||
+    normalized.includes("altifalante") ||
+    normalized.includes("alto-falante") ||
+    normalized.includes("smart-speaker")
   ) {
     return "caixas-de-som";
   }
-  if (normalized.includes("teclado") || normalized.includes("keyboard")) {
+  if (
+    normalized.includes("teclado") ||
+    normalized.includes("keyboard") ||
+    normalized.includes("combo-teclado")
+  ) {
     return "teclados";
   }
-  if (normalized.includes("mouse")) {
+  if (
+    normalized.includes("mouse") ||
+    normalized.includes("mice") ||
+    normalized === "rato" ||
+    normalized === "ratos" ||
+    normalized.includes("rato-") ||
+    normalized.includes("ratos-") ||
+    normalized.includes("-rato") ||
+    normalized.includes("-ratos") ||
+    normalized.includes("trackball")
+  ) {
     return "mouses";
   }
-  if (normalized.includes("camera")) {
+  if (
+    normalized.includes("camera") ||
+    normalized.includes("camara") ||
+    normalized.includes("webcam") ||
+    normalized.includes("filmadora") ||
+    normalized.includes("camcorder") ||
+    normalized.includes("fotograf")
+  ) {
     return "cameras";
   }
-  if (normalized.includes("console") || normalized.includes("videogame")) {
+  if (
+    normalized.includes("console") ||
+    normalized.includes("consola") ||
+    normalized.includes("videogame") ||
+    normalized.includes("videojogo") ||
+    normalized.includes("gamepad") ||
+    normalized.includes("controle-de-jogo")
+  ) {
     return "consoles";
   }
   return normalized || "tecnologia";
+}
+
+const PRODUCT_NAME_CATEGORY_RULES: Array<{
+  category: CanonicalCategory;
+  patterns: RegExp[];
+}> = [
+  {
+    category: "consoles",
+    patterns: [
+      /\b(playstation|ps5|ps4|xbox|nintendo switch|steam deck|rog ally|playstation portal|dualshock|dualsense|pro controller)\b/i,
+    ],
+  },
+  {
+    category: "smartwatches",
+    patterns: [
+      /\b(galaxy watch|apple watch|redmi watch|huawei watch|watch fit|smart band|mi band|galaxy fit|amazfit|forerunner|garmin|smartwatch)\b/i,
+    ],
+  },
+  {
+    category: "tablets",
+    patterns: [
+      /\b(ipad|galaxy tab|redmi pad|xiaomi pad|lenovo tab|tab m\d+|kindle|kobo|tablet)\b/i,
+    ],
+  },
+  {
+    category: "fones-de-ouvido",
+    patterns: [
+      /\b(airpods|galaxy buds|wh-\d+|wf-\d+|jbl tune|qcy t\d+|soundcore life|soundcore space|cloud stinger|cloud ii|cloud iii|headset|headphone|earbuds|fone de ouvido|in-ear)\b/i,
+    ],
+  },
+  {
+    category: "caixas-de-som",
+    patterns: [
+      /\b(jbl flip|jbl go|jbl charge|jbl clip|jbl boombox|jbl partybox|jbl xtreme|echo dot|echo pop|echo studio|soundcore motion|edifier r\d+|caixa de som|soundbar)\b/i,
+    ],
+  },
+  {
+    category: "cameras",
+    patterns: [
+      /\b(gopro|hero\d+|canon eos|osmo pocket|osmo action|zv-e\d+|instax|insta360|webcam|c920|brio|camera)\b/i,
+    ],
+  },
+  {
+    category: "mouses",
+    patterns: [
+      /\b(mx master|mx vertical|mx anywhere|lift vertical|pebble 2 m\d+|g203|g305|g502|g pro x superlight|m170|deathadder|viper mini|cobra m\d+|pulsefire|mouse)\b/i,
+    ],
+  },
+  {
+    category: "teclados",
+    patterns: [
+      /\b(mx keys|pebble keys|k120|k380|k552|k617|mk235|kumara|keychron|alloy origins|blackwidow|g pro tkl|teclado|keyboard)\b/i,
+    ],
+  },
+  {
+    category: "monitores",
+    patterns: [
+      /\b(ultragear|ultrawide|ultrasharp|odyssey g\d+|smart monitor|24gn\d+|27gn\d+|24ms\d+|29wq\d+|s2425|p2425|u2723|t350|hero 24g2|monitor)\b/i,
+    ],
+  },
+  {
+    category: "smart-tvs",
+    patterns: [
+      /\b(smart tv|roku tv|crystal uhd|oled evo|nanocell|qled|du8000|ut8050|c655|q60d|p755|t5300|nano80|q6n|\d{2}\s*polegadas.*\b(4k|hd|uhd|qled|oled|tv)\b)\b/i,
+    ],
+  },
+  {
+    category: "notebooks",
+    patterns: [
+      /\b(macbook|ideapad|aspire|galaxy book|inspiron|vivobook|zenbook|nitro v\d+|lenovo loq|thinkpad|hp 256|notebook|laptop|chromebook)\b/i,
+    ],
+  },
+  {
+    category: "smartphones",
+    patterns: [
+      /\b(iphone|galaxy s\d+|galaxy a\d+|galaxy m\d+|galaxy z|moto g\d+|motorola edge|redmi note|poco [a-z]\d+|pixel \d+|smartphone|celular)\b/i,
+    ],
+  },
+];
+
+/**
+ * Infere a categoria canônica mais confiável combinando o nome do produto
+ * (regras explícitas por linha/modelo) e o valor bruto de categoria.
+ */
+export function inferCanonicalCategory(input: {
+  name: string;
+  brand?: string;
+  rawCategory?: string | null;
+}): string {
+  const combinedText = `${input.brand ?? ""} ${input.name}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  for (const rule of PRODUCT_NAME_CATEGORY_RULES) {
+    if (rule.patterns.some((pattern) => pattern.test(combinedText))) {
+      return rule.category;
+    }
+  }
+
+  if (input.rawCategory) {
+    return normalizeCategorySlug(input.rawCategory);
+  }
+
+  return "tecnologia";
 }
 
 export interface UrlExtractedProductData
